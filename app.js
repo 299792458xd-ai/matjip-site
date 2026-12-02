@@ -9,12 +9,12 @@ const PAGE = 60;
 // 정렬: [칸, 방향(-1 큰 것 먼저), 종류(n 숫자 · d 날짜 · s 글자)]
 const TABS = {
   db: {
-    text: ['이름', '지점', '권역', '시군', '동네', '근처키워드', '메뉴', '메뉴태그', '업종', '주소'],
+    text: ['이름', '지점', '권역', '시군', '동네', '근처키워드', '음식문화', '메뉴', '메뉴태그', '업종', '주소'],
     filters: ['나라', '권역', '시군', '음식문화', '종합', '주차판정', '영업재확인'],
     sorts: { 추천순: ['정렬키', -1, 'n'], 구글평점: ['구글평점', -1, 'n'], 주평점: ['주평점', -1, 'n'], 이름순: ['이름', 1, 's'] }
   },
   yt: {
-    text: ['식당', '권역', '주소', '메뉴태그', '업종', '평가', '유튜버설명', '채널'],
+    text: ['식당', '권역', '주소', '음식문화', '메뉴태그', '업종', '평가', '유튜버설명', '채널'],
     filters: ['나라', '권역', '음식문화', '검증', '방문', '우리DB여부'],
     sorts: { 언급많은순: ['언급수', -1, 'n'], 최근순: ['최근게시일', -1, 'd'], 구글평점: ['구글평점', -1, 'n'], 이름순: ['식당', 1, 's'] }
   },
@@ -26,7 +26,7 @@ const TABS = {
 };
 
 const $ = id => document.getElementById(id);
-const S = { tab: 'db', data: {}, sel: {}, shown: PAGE, conn: null, req: 0 };
+const S = { tab: 'db', data: {}, sel: {}, shown: PAGE, conn: null, req: 0, here: null, fuzzy: [] };
 
 /* ───── 연결 정보 (열쇠는 POST 본문으로만 보냄) ───── */
 function store(kind) { try { return kind === 'local' ? localStorage : sessionStorage; } catch (e) { return null; } }
@@ -55,12 +55,13 @@ async function fingerprint(key) {
   return btoa(String.fromCharCode(...h));
 }
 
-async function fetchTab(conn, want) {
+async function fetchTab(conn, want, fresh) {
   const res = await fetch(conn.url, {
-    method: 'POST', body: JSON.stringify({ key: conn.key, want }),
+    method: 'POST', body: JSON.stringify({ key: conn.key, want, fresh: !!fresh }),
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'follow'
-  });
+    cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'follow',
+    signal: AbortSignal.timeout ? AbortSignal.timeout(45000) : undefined
+  }).catch(e => { throw new Error(e.name === 'TimeoutError' ? 'timeout' : 'net'); });
   if (!res.ok) throw new Error('http');
   const j = await res.json();
   if (!j.ok) throw new Error(j.error || 'server');
@@ -90,6 +91,15 @@ function link(box, label, href, cls) {
   a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer';
   box.append(a);
 }
+/** 두 좌표 사이 직선거리(km) */
+function km(r) {
+  const la = parseFloat(r.위도), lo = parseFloat(r.경도);
+  if (!S.here || isNaN(la) || isNaN(lo)) return null;
+  const R = Math.PI / 180, dLa = (la - S.here[0]) * R, dLo = (lo - S.here[1]) * R;
+  const x = Math.sin(dLa / 2) ** 2 + Math.cos(S.here[0] * R) * Math.cos(la * R) * Math.sin(dLo / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(x));
+}
+const kmText = r => { const d = km(r); return d == null ? '' : d < 1 ? Math.round(d * 1000) + 'm' : (d < 10 ? d.toFixed(1) : Math.round(d)) + 'km'; };
 const join = (...a) => a.filter(Boolean).join(' · ');
 const cut = (s, n) => (s && s.length > n ? s.slice(0, n) + '…' : s || '');
 
@@ -116,6 +126,7 @@ function mapLinks(box, r, name, area) {
   if (kr) link(box, '카카오', safe(r.카카오맵) || 'https://map.kakao.com/?q=' + q);
   link(box, '구글', safe(r.구글맵) || 'https://www.google.com/maps/search/?api=1&query=' + q);
   link(box, '타베로그', r.타베로그);
+  link(box, '레빗', r.레빗링크);
 }
 function more(card, pairs) {
   const rows = pairs.filter(p => p[1]);
@@ -130,13 +141,15 @@ function cardDb(r) {
   const c = el('article', 'card');
   const h = el('h3'); h.append(el('span', '', r.이름 + (r.지점 && r.지점 !== '단일' ? ' ' + r.지점 : '')));
   if (r.종합) h.append(el('span', 'tag ' + (r.종합 === '통과' ? 'good' : ''), r.종합));
+  if (r.레빗점수) h.append(el('span', 'tag', '레빗 ' + r.레빗점수));
   c.append(h);
-  c.append(el('p', 'sub', join([r.권역, r.시군, r.동네].filter(Boolean).join(' '), r.음식문화 || r.업종, r.가격1인 && '1인 ' + r.가격1인)));
+  c.append(el('p', 'sub', join(kmText(r), [r.권역, r.시군, r.동네].filter(Boolean).join(' '), r.음식문화 || r.업종, r.가격1인 && '1인 ' + r.가격1인)));
   const park = join(r.주차판정 && '주차 ' + r.주차판정, r.식당주차 && '가게 ' + r.식당주차, r.근처주차 && '근처 ' + r.근처주차);
   if (park) c.append(el('p', 'line park', park));
   if (r.식당주차_메모 || r.근처주차_메모) c.append(el('p', 'memo', cut(join(r.식당주차_메모, r.근처주차_메모), 140)));
   const open = el('p', 'line', join(r.영업상태, r.정기휴무 && r.정기휴무 !== '없음' && '휴무 ' + r.정기휴무));
-  if (r.영업재확인) open.append(el('span', 'tag warn', r.영업재확인));
+  // 재확인 기한 지난 곳이 거의 전부라 '영업중'이 아닌 곳만 경고 (주기 설계 정해지면 바꿈)
+  if (r.영업상태 !== '영업중') open.append(el('span', 'tag warn', r.영업상태 ? '확인 필요' : '영업 미확인'));
   c.append(open);
   const main = r.나라 === '일본' ? '타베로그' : '카카오';
   c.append(el('p', 'line', join(
@@ -157,7 +170,7 @@ function cardYt(r) {
   if (r.검증) h.append(el('span', 'tag ' + (r.검증 === '확인' ? 'good' : ''), r.검증));
   if (r.우리DB) h.append(el('span', 'tag good', '우리DB'));
   c.append(h);
-  c.append(el('p', 'sub', join([r.나라 !== '한국' && r.나라, r.권역].filter(Boolean).join(' '), r.음식문화 || r.업종,
+  c.append(el('p', 'sub', join(kmText(r), [r.나라 !== '한국' && r.나라, r.권역].filter(Boolean).join(' '), r.음식문화 || r.업종,
     r.채널 && r.채널 + (Number(r.언급수) > 1 ? ` 외 (${r.언급수}회)` : ''), r.최근게시일)));
   if (r.평가) c.append(el('p', 'line', cut(r.평가, 140)));
   const etc = join(r.가격, r.웨이팅 && '웨이팅 ' + r.웨이팅, r.영업언급, r.구글평점 && `구글 ${r.구글평점}${r.구글리뷰수 ? ' (' + r.구글리뷰수 + ')' : ''}`);
@@ -194,15 +207,17 @@ function buildFilters() {
 }
 
 function filtered() {
-  const t = TABS[S.tab], q = $('q').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const [col, dir, kind] = t.sorts[$('sort').value] || Object.values(t.sorts)[0];
+  const t = TABS[S.tab];
+  const [col, dir, kind] = $('sort').value === '가까운순' ? ['_km', 1, 'n'] : t.sorts[$('sort').value] || Object.values(t.sorts)[0];
   const key = r => {
+    if (col === '_km') return km(r);
     const v = r[col] || '';
     if (kind === 'n') { const n = parseFloat(v.replace(/,/g, '')); return isNaN(n) ? null : n; }
     return v || null;
   };
-  const out = (S.data[S.tab] || []).filter(r => match(r) &&
-    (!q.length || (hay => q.every(w => hay.includes(w)))(t.text.map(k => r[k]).join(' ').toLowerCase())));
+  const found = search((S.data[S.tab] || []).filter(r => match(r)), $('q').value, t.text);
+  S.fuzzy = found.fuzzy;
+  const out = found.rows;
   return out.sort((a, b) => {
     const x = key(a), y = key(b);
     if (x === null || y === null) return (x === null) - (y === null);   // 빈 값은 늘 맨 뒤
@@ -214,7 +229,7 @@ function filtered() {
 
 function render() {
   const rows = filtered(), make = S.tab === 'db' ? cardDb : cardYt;
-  $('count').textContent = `${rows.length}곳`;
+  $('count').textContent = `${rows.length}곳` + (S.fuzzy.length ? ` · '${S.fuzzy.join(' ')}' 정확히 맞는 게 없어서 비슷한 말로 찾음` : '');
   $('list').replaceChildren(...rows.slice(0, S.shown).map(make));
   $('more').hidden = rows.length <= S.shown;
 }
@@ -222,6 +237,7 @@ function render() {
 function setSorts() {
   const so = $('sort'); so.replaceChildren();
   Object.keys(TABS[S.tab].sorts).forEach(k => so.append(new Option(k, k)));
+  if (S.here) so.append(new Option('가까운순', '가까운순'));
 }
 
 async function show(tab, reload) {
@@ -233,7 +249,7 @@ async function show(tab, reload) {
     const keepSort = $('sort').value;
     $('count').textContent = '받는 중…'; $('list').replaceChildren(); $('selects').replaceChildren(); $('more').hidden = true;
     try {
-      const rows = await fetchTab(conn, tab);
+      const rows = await fetchTab(conn, tab, reload);
       if (id !== S.req || conn !== S.conn) return;   // 그사이 다른 탭·연결로 바뀜
       S.data[tab] = rows; setPending(null);
       if (reload) { setSorts(); $('sort').value = keepSort; buildFilters(); render(); return; }
@@ -246,7 +262,7 @@ async function show(tab, reload) {
 }
 
 function fail(e) {
-  const m = { key: '열쇠가 등록 안 됐거나 지워졌음 (스크립트 속성 KEY_… 확인)', request: '잘못된 요청', schema: '시트 탭·칸 이름이 바뀌었음', server: '시트 읽기 실패' }[e.message];
+  const m = { key: '열쇠가 등록 안 됐거나 지워졌음 (스크립트 속성 KEY_… 확인)', request: '잘못된 요청', schema: '시트 탭·칸 이름이 바뀌었음', server: '시트 읽기 실패', timeout: '45초 동안 응답 없음 — 다시 [연결]', http: '웹 앱 응답 오류 — 배포 설정 확인' }[e.message];
   $('count').textContent = '';
   openSetup(m || '연결 실패 (주소·인터넷 확인)');
 }
@@ -263,7 +279,7 @@ function resetView() { S.data = {}; S.sel = {}; $('list').replaceChildren(); $('
 
 /* ───── 시작 ───── */
 $('tabs').onclick = e => { const t = e.target.dataset?.tab; if (t && S.conn) show(t); };
-$('btnSet').onclick = () => openSetup(S.conn ? '연결됨' : '');
+$('btnSet').onclick = () => { openSetup(S.conn ? '연결됨 — 다른 기기에 쓸 열쇠는 [열쇠 복사]' : ''); if (S.conn) { $('fp').hidden = false; $('fpVal').textContent = ''; } };
 let newKeyArmed = 0;
 $('btnNewKey').onclick = async () => {
   if (getPending() && Date.now() - newKeyArmed > 5000) {
@@ -278,13 +294,16 @@ $('btnNewKey').onclick = async () => {
   $('setMsg').textContent = '지문을 스크립트 속성에 등록한 다음 [연결]';
 };
 $('btnCopyFp').onclick = () => navigator.clipboard?.writeText($('fpVal').textContent).then(() => { $('setMsg').textContent = '지문 복사됨'; }, () => { });
-$('btnCopyKey').onclick = () => navigator.clipboard?.writeText($('inKey').value).then(() => { $('setMsg').textContent = '열쇠 복사됨 — 남한테 보이지 않는 곳에 보관'; }, () => { });
+$('btnCopyKey').onclick = () => navigator.clipboard?.writeText($('inKey').value || S.conn?.key || '').then(() => { $('setMsg').textContent = '열쇠 복사됨 — 남한테 보이지 않는 곳에 보관'; }, () => { });
 $('btnGo').onclick = () => {
   const url = $('inUrl').value.trim();
   // 열쇠 칸이 비었으면 '같은 주소일 때만' 이전 열쇠를 다시 씀 (다른 주소로 열쇠가 새지 않게)
   const key = $('inKey').value.trim() || (S.conn && S.conn.url === url ? S.conn.key : '');
   if (!URL_OK.test(url)) return void ($('setMsg').textContent = '주소는 https://script.google.com/macros/s/…/exec 꼴');
-  if (!KEY_OK.test(key)) return void ($('setMsg').textContent = '열쇠가 없음 — [열쇠 만들기]부터');
+  if (!KEY_OK.test(key)) return void ($('setMsg').textContent =
+    !key ? '열쇠 칸이 비었음 — 보관해 둔 열쇠를 붙여넣거나 [열쇠 만들기]'
+    : /=$|[+/]/.test(key) ? '그건 지문이야. 지문 말고 열쇠(43글자, = 없음)를 넣어야 함'
+    : `열쇠 꼴이 아님 (지금 ${key.length}글자, 열쇠는 43글자) — 복사할 때 앞뒤가 잘렸거나 다른 글자가 붙었는지 확인`);
   S.conn = { url, key }; resetView();
   saveConn(S.conn, $('inKeep').checked);
   $('inKey').value = ''; $('setup').hidden = true; $('main').hidden = false;
@@ -294,6 +313,16 @@ $('btnForget').onclick = () => { forgetConn(); setPending(null); S.conn = null; 
 $('q').oninput = () => { S.shown = PAGE; render(); };
 $('sort').onchange = () => { S.shown = PAGE; render(); };
 $('btnReset').onclick = () => { $('q').value = ''; S.sel = {}; $('sort').selectedIndex = 0; S.shown = PAGE; buildFilters(); render(); };
+$('btnLoc').onclick = () => {
+  if (!navigator.geolocation) return void ($('count').textContent = '이 브라우저는 위치를 못 씀');
+  $('btnLoc').textContent = '위치 찾는 중…';
+  navigator.geolocation.getCurrentPosition(p => {
+    S.here = [p.coords.latitude, p.coords.longitude];   // 위치는 이 화면 메모리에만, 어디에도 안 보냄
+    $('btnLoc').textContent = '내 위치 ✓';
+    setSorts(); $('sort').value = '가까운순'; S.shown = PAGE; render();
+  }, () => { $('btnLoc').textContent = '내 위치'; $('count').textContent = '위치 권한이 꺼져 있음 (설정 → Safari → 위치)'; },
+  { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
+};
 $('btnReload').onclick = () => show(S.tab, true);
 $('more').onclick = () => { S.shown += PAGE; render(); };
 

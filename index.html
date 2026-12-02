@@ -41,10 +41,11 @@
 
 <section id="main" hidden>
   <div id="filters">
-    <input id="q" type="search" placeholder="이름·동네·메뉴·주소" autocomplete="off">
+    <input id="q" type="search" placeholder="이름·동네·메뉴 (rnrqkq·넹면도 됨)" autocomplete="off">
     <div id="selects"></div>
     <div class="row">
       <select id="sort"></select>
+      <button id="btnLoc" class="ghost">내 위치</button>
       <button id="btnReset" class="ghost">초기화</button>
       <button id="btnReload" class="ghost">새로 받기</button>
     </div>
@@ -54,6 +55,7 @@
   <button id="more" class="ghost" hidden>더 보기</button>
 </section>
 
+<script src="search.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
