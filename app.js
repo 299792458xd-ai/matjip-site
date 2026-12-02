@@ -40,6 +40,10 @@ function saveConn(c, keep) {
   forgetConn();
   try { store(keep ? 'local' : 'session')?.setItem(SKEY, JSON.stringify(c)); } catch (e) { }
 }
+// 만든 열쇠는 연결 성공 전까지 이 기기에 잠깐 보관 (지문 등록하러 다녀오는 사이 새로고침돼도 안 날아가게)
+const PKEY = 'matjip.pending';
+function getPending() { try { const v = JSON.parse(store('local')?.getItem(PKEY) || 'null'); return v && KEY_OK.test(v.key) ? v : null; } catch (e) { return null; } }
+function setPending(v) { try { v ? store('local')?.setItem(PKEY, JSON.stringify(v)) : store('local')?.removeItem(PKEY); } catch (e) { } }
 function forgetConn() { for (const k of ['session', 'local']) try { store(k)?.removeItem(SKEY); } catch (e) { } }
 
 function newKey() {
@@ -231,7 +235,7 @@ async function show(tab, reload) {
     try {
       const rows = await fetchTab(conn, tab);
       if (id !== S.req || conn !== S.conn) return;   // 그사이 다른 탭·연결로 바뀜
-      S.data[tab] = rows;
+      S.data[tab] = rows; setPending(null);
       if (reload) { setSorts(); $('sort').value = keepSort; buildFilters(); render(); return; }
     } catch (e) {
       if (id === S.req && conn === S.conn) fail(e);
@@ -249,18 +253,28 @@ function fail(e) {
 
 function openSetup(msg) {
   $('setup').hidden = false; $('main').hidden = true;
-  $('inUrl').value = S.conn?.url || ''; $('inKey').value = ''; $('fp').hidden = true;
-  $('setMsg').textContent = msg || '';
+  const p = getPending();
+  $('inUrl').value = S.conn?.url || p?.url || $('inUrl').value;
+  $('inKey').value = p ? p.key : ''; $('fp').hidden = !p;
+  if (p) $('fpVal').textContent = p.fp;
+  $('setMsg').textContent = (msg || '') + (p ? ' · 아까 만든 열쇠 그대로 있음 — 이 지문이 스크립트 속성 값과 같은지 확인' : '');
 }
 function resetView() { S.data = {}; S.sel = {}; $('list').replaceChildren(); $('selects').replaceChildren(); }
 
 /* ───── 시작 ───── */
 $('tabs').onclick = e => { const t = e.target.dataset?.tab; if (t && S.conn) show(t); };
 $('btnSet').onclick = () => openSetup(S.conn ? '연결됨' : '');
+let newKeyArmed = 0;
 $('btnNewKey').onclick = async () => {
+  if (getPending() && Date.now() - newKeyArmed > 5000) {
+    newKeyArmed = Date.now();
+    return void ($('setMsg').textContent = '이미 만든 열쇠가 있음. 새로 만들면 등록한 지문이 안 맞게 됨 — 정말 새로 만들려면 5초 안에 한 번 더');
+  }
   const k = newKey();
   $('inKey').value = k; $('inKey').type = 'password';
-  $('fpVal').textContent = await fingerprint(k); $('fp').hidden = false;
+  const fp = await fingerprint(k);
+  setPending({ key: k, fp, url: $('inUrl').value.trim() });
+  $('fpVal').textContent = fp; $('fp').hidden = false;
   $('setMsg').textContent = '지문을 스크립트 속성에 등록한 다음 [연결]';
 };
 $('btnCopyFp').onclick = () => navigator.clipboard?.writeText($('fpVal').textContent).then(() => { $('setMsg').textContent = '지문 복사됨'; }, () => { });
@@ -276,7 +290,7 @@ $('btnGo').onclick = () => {
   $('inKey').value = ''; $('setup').hidden = true; $('main').hidden = false;
   S.tab = ''; show('db');
 };
-$('btnForget').onclick = () => { forgetConn(); S.conn = null; S.req++; resetView(); openSetup('이 기기에서 지웠음'); };
+$('btnForget').onclick = () => { forgetConn(); setPending(null); S.conn = null; S.req++; resetView(); openSetup('이 기기에서 지웠음'); };
 $('q').oninput = () => { S.shown = PAGE; render(); };
 $('sort').onchange = () => { S.shown = PAGE; render(); };
 $('btnReset').onclick = () => { $('q').value = ''; S.sel = {}; $('sort').selectedIndex = 0; S.shown = PAGE; buildFilters(); render(); };
