@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="light dark">
 <title>맛집</title>
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <header>
@@ -66,13 +66,12 @@
     </div>
   </div>
   <div class="resrow"><span id="count"></span><select id="sort" class="plain" aria-label="정렬"></select></div>
-  <p class="note legend">점선 테두리 지도 버튼은 <b>검색 결과</b>로 열려요</p>
+  <p class="note legend"><b>연한 색</b> 지도 버튼은 매장이 아니라 <b>검색 결과</b>로 열려요</p>
   <div id="list"></div>
   <button id="more" hidden>더 보기</button>
 </section>
 
 <section id="trip" hidden>
-  <p class="note" id="tConn"></p>
   <h2>장소 찾기</h2>
   <div class="row nowrap">
     <input id="tQ" type="search" placeholder="DB에 없는 곳 검색 (예: 속초 중앙시장)" autocomplete="off" maxlength="40">
@@ -82,14 +81,15 @@
 
   <h2>여행</h2>
   <div class="tripHead">
-    <input id="tName" placeholder="여행 이름 (예: 속초 당일)" maxlength="40">
+    <label class="fld">여행 이름<input id="tName" placeholder="예: 속초 당일" maxlength="40"></label>
     <div class="row">
-      <input id="tDate" type="date" aria-label="날짜">
-      <input id="tTime" type="time" value="09:00" aria-label="출발 시각">
+      <label class="fld">여행 날짜<input id="tDate" type="date"></label>
+      <label class="fld">출발 시각<input id="tTime" type="time" value="09:00"></label>
     </div>
-    <select id="tStart" aria-label="출발지"><option value="first">첫 장소에서 시작</option><option value="here">내 위치에서 출발</option></select>
+    <label class="fld">출발지<select id="tStart"><option value="first">첫 장소에서 시작</option><option value="here">내 위치에서 출발</option></select></label>
   </div>
   <p class="note" id="tMsg">카드의 [여행] 버튼이나 위 검색으로 장소를 넣어.</p>
+  <button id="tEdit" class="fold" hidden></button>
   <ol id="tStops"></ol>
   <div class="row">
     <button id="tOrder">가까운 순서로</button>
@@ -105,12 +105,13 @@
     <button id="tSaveSheet" hidden>시트에 저장</button>
     <button id="tNew">새 여행</button>
   </div>
+  <p class="note" id="tConn"></p>
   <h2>저장한 여행</h2>
   <div id="tList"></div>
 </section>
 
-<script src="search.js?v=7"></script>
-<script src="app.js?v=7"></script>
-<script src="trip.js?v=7"></script>
+<script src="search.js?v=9"></script>
+<script src="app.js?v=9"></script>
+<script src="trip.js?v=9"></script>
 </body>
 </html>

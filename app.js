@@ -182,15 +182,21 @@ function more(card, pairs) {
   d.append(dl); card.append(d);
 }
 
+/** 종류 이름표: 글자는 음식문화(한식·일식…)나 구분, 색은 큰 종류(식당·카페·관광·숙소) — 여행 탭과 같은 모양 */
+function kindOfRow(r, tab) {
+  if (tab !== 'etc') return '식당';
+  return /카페|디저트/.test(r.구분) ? '카페' : /관광|시장/.test(r.구분) ? '관광' : /숙소/.test(r.구분) ? '숙소' : /식당/.test(r.구분) ? '식당' : '기타';
+}
+function kchip(text, kind) { const s = el('span', 'kchip', text); s.dataset.kind = kind; return s; }
 const pickOf = (r, tab) => window.pickBtn && !NO_MAP.test(r.구분 || '') ? pickBtn(r, tab) : null;
 const fullName = r => r.이름 + (r.지점 && r.지점 !== '단일' ? ' ' + r.지점 : '');
 
 function cardDb(r) {
   const c = el('article', 'card');
   const h = el('h3'); h.append(el('span', '', fullName(r)));
+  if (r.음식문화 || r.업종) h.append(kchip(r.음식문화 || r.업종, '식당'));
   if (r.종합) h.append(el('span', 'tag ' + (r.종합 === '통과' ? 'good' : ''), r.종합));
   c.append(h);
-  if (r.음식문화 || r.업종) c.append(el('span', 'food', r.음식문화 || r.업종));
   c.append(el('p', 'sub', join(kmText(r), [r.권역, r.시군, r.동네].filter(Boolean).join(' '), r.가격1인 && '1인 ' + r.가격1인 + '원')));
   // 주차: 가게 자체 / 주변 주차장(후보, 도보 미확인) / 판정 — 따로 읽히게
   const pb = el('div', 'parkbox');
@@ -218,11 +224,12 @@ function cardDb(r) {
 function cardYt(r) {
   const c = el('article', 'card');
   const h = el('h3'); h.append(el('span', '', r.식당));
+  const kind = S.tab === 'etc' ? r.구분 : (r.음식문화 || r.업종);
+  if (kind) h.append(kchip(kind, kindOfRow(r, S.tab)));
   if (r.검증) h.append(el('span', 'tag ' + (r.검증 === '확인' ? 'good' : ''), r.검증));
-  if (r.우리DB) h.append(/\?$/.test(r.우리DB) ? el('span', 'tag warn', '우리DB 후보·지점 확인') : el('span', 'tag good', '우리DB'));
+  if (r.우리DB && !/\?$/.test(r.우리DB)) h.append(el('span', 'tag good', '우리DB'));
   c.append(h);
-  const kind = r.음식문화 || r.업종 || r.구분;
-  if (kind) c.append(el('span', 'food', kind));
+  if (/\?$/.test(r.우리DB || '')) c.append(el('p', 'hint warnTxt', '우리DB 후보 — 지점 확인 필요'));
   c.append(el('p', 'sub', join(kmText(r), [r.나라 !== '한국' && r.나라, r.권역].filter(Boolean).join(' '),
     r.채널 && r.채널 + (Number(r.언급수) > 1 ? ` 외 ${r.언급수}회` : ''), r.최근게시일)));
   if (r.평가) c.append(el('p', 'line', cut(r.평가, 120)));
