@@ -54,7 +54,8 @@ async function findPlace() {
     j.places.forEach(p => {
       const it = { tab: 'ext', key: 'k:' + p.id, kind: KIND[p.code] || '기타', name: p.name, x: +p.x, y: +p.y, addr: p.addr, hours: '', closed: '', park: '', ext: true, url: p.url, stay: STAY };
       const row = el('div', 'found');
-      const info = el('div'); info.append(el('b', '', p.name), el('small', '', join(p.cat, p.addr)));
+      row.dataset.kind = it.kind;
+      const info = el('div'); const nb = el('b'); nb.append(el('span', 'kchip', it.kind), document.createTextNode(' ' + p.name)); info.append(nb, el('small', '', join(p.cat, p.addr)));
       const b = el('button', 'btn trip');
       const has = () => draft().stops.some(s => s.key === it.key);
       const look = () => { b.textContent = has() ? '✓ 여행' : '＋ 여행'; b.classList.toggle('on', has()); };
@@ -142,8 +143,8 @@ function legLink(a, b) {
   return x;
 }
 function stopRow(s, i) {
-  const d = draft(), li = el('li', 'tstop');
-  const head = el('div', 'thead'); head.append(el('b', '', s.name), el('span', 'food', s.kind));
+  const d = draft(), li = el('li', 'tstop'); li.dataset.kind = s.kind;
+  const head = el('div', 'thead'); head.append(el('span', 'kchip', s.kind), el('b', '', s.name));
   if (s.ext) head.append(el('span', 'tag', '외부'));
   li.append(head);
   const st = el('input'); st.type = 'number'; st.min = 0; st.max = 600; st.step = 10; st.value = s.stay; st.className = 'stay'; st.setAttribute('aria-label', '머무는 분');
@@ -172,7 +173,10 @@ function drawResult() {
       box.append(line);
     }
     const t = times[i] || {}, card = el('div', 'tcard'), isStart = i === 0 && r.start;
-    card.append(el('b', 'tname', isStart ? '출발 · ' + p.name : `${r.start ? i : i + 1}. ${p.name}`));
+    card.dataset.kind = isStart ? '출발' : p.kind;
+    const nm = el('div', 'tname'); nm.append(el('span', 'num', isStart ? '출발' : String(r.start ? i : i + 1)), el('b', '', p.name));
+    if (!isStart) nm.append(el('span', 'kchip', p.kind));
+    card.append(nm);
     const tr = el('div', 'ttimes');
     if (!t.arrive) tr.append(el('span', 'note', '시간 모름'));
     else if (isStart) tr.append(bigTime('출발', t.leave.slice(11)));
