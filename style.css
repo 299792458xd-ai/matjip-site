@@ -135,8 +135,8 @@ dt{color:var(--sub)}dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
 .tlist{border-bottom:1px solid var(--line);padding:8px 0}
 
 /* 여행 탭 종류 색: 번호 동그라미와 종류 이름표에만 (카드 테두리는 그대로) */
-:root{--k-food:#c2560c;--k-food-bg:#ffe9d9;--k-cafe:#7a5230;--k-cafe-bg:#f3e6d8;--k-tour:#0f766e;--k-tour-bg:#d9f3ef;--k-stay:#6d4bb8;--k-stay-bg:#ece5fb;--k-etc:#5f6670;--k-etc-bg:#eceef1}
-@media (prefers-color-scheme:dark){:root{--k-food:#ffb98a;--k-food-bg:#3d2414;--k-cafe:#e0bf9c;--k-cafe-bg:#33281d;--k-tour:#7fe0d3;--k-tour-bg:#143330;--k-stay:#c9b4ff;--k-stay-bg:#2a2244;--k-etc:#c3c9d1;--k-etc-bg:#2a2e34}}
+:root{--k-food:#b4442d;--k-food-bg:#fde6e1;--k-cafe:#8a5a1c;--k-cafe-bg:#f8edd9;--k-tour:#1f6f95;--k-tour-bg:#dff0f9;--k-stay:#6d4bb8;--k-stay-bg:#ede6fc;--k-etc:#5f6670;--k-etc-bg:#eceef1}
+@media (prefers-color-scheme:dark){:root{--k-food:#ffb3a3;--k-food-bg:#3d211b;--k-cafe:#ecc68c;--k-cafe-bg:#33291a;--k-tour:#9fd3f0;--k-tour-bg:#16303f;--k-stay:#c9b4ff;--k-stay-bg:#2a2244;--k-etc:#c3c9d1;--k-etc-bg:#2a2e34}}
 [data-kind]{--k:var(--k-etc);--kb:var(--k-etc-bg)}
 [data-kind=식당]{--k:var(--k-food);--kb:var(--k-food-bg)}
 [data-kind=카페]{--k:var(--k-cafe);--kb:var(--k-cafe-bg)}
@@ -147,6 +147,6 @@ dt{color:var(--sub)}dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
 .thead b{margin-left:2px}
 .tname{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .tname b{font-size:19px}
-.num{min-width:30px;height:30px;padding:0 6px;border-radius:15px;display:inline-flex;align-items:center;justify-content:center;font-size:15px;font-weight:800;color:var(--k);background:var(--kb)}
+.num{width:30px;height:30px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-size:15px;font-weight:800;color:var(--fg);background:var(--soft);flex:0 0 auto}
 .ttimes{margin:8px 0 2px}
 .found .kchip{font-size:13px}
