@@ -38,55 +38,74 @@
     <button id="btnForget" class="ghost">이 기기에서 지우기</button>
   </div>
   <p id="setMsg" class="note"></p>
+  <div id="dataBox" hidden>
+    <h2>데이터</h2>
+    <p class="note">시트를 고친 뒤 바로 보려면 새로 받기 (평소엔 6시간마다 자동)</p>
+    <button id="btnReload">지금 탭 새로 받기</button>
+  </div>
 </section>
 
 <section id="main" hidden>
-  <div id="filters">
-    <div class="row nowrap">
-      <input id="q" type="search" placeholder="이름·동네·메뉴 (rnrqkq·넹면도 됨)" autocomplete="off">
-      <button id="btnLoc" class="ghost">📍 내 위치</button>
-    </div>
+  <div class="row nowrap">
+    <input id="q" type="search" placeholder="가게·동네·메뉴 검색" autocomplete="off">
+    <button id="btnLoc" class="loc" aria-pressed="false">📍 내 위치</button>
+  </div>
+  <div class="row quick">
+    <select id="qFood" aria-label="음식 종류"></select>
+    <button id="qPark" class="chip" aria-pressed="false">주차 통과</button>
+    <button id="btnCond" class="chip" aria-expanded="false">조건 <span id="condN"></span> ▾</button>
+  </div>
+  <div id="cond" hidden>
     <div id="selects"></div>
     <div class="row">
-      <select id="sort"></select>
-      <select id="rad" hidden>
+      <select id="rad" hidden aria-label="거리">
         <option value="0">거리 전체</option><option value="1">1km 안</option><option value="3">3km 안</option>
         <option value="5">5km 안</option><option value="10">10km 안</option><option value="30">30km 안</option>
       </select>
-      <button id="btnReset" class="ghost">초기화</button>
-      <button id="btnReload" class="ghost">새로 받기</button>
+      <button id="btnReset">조건 초기화</button>
     </div>
   </div>
-  <p id="count" class="note"></p>
+  <div class="resrow"><span id="count"></span><select id="sort" class="plain" aria-label="정렬"></select></div>
+  <p class="note legend">점선 테두리 지도 버튼은 <b>검색 결과</b>로 열려요</p>
   <div id="list"></div>
-  <button id="more" class="ghost" hidden>더 보기</button>
+  <button id="more" hidden>더 보기</button>
 </section>
 
 <section id="trip" hidden>
   <p class="note" id="tConn"></p>
-  <div class="tripHead">
-    <input id="tName" placeholder="여행 이름" maxlength="40">
-    <div class="row">
-      <input id="tDate" type="date">
-      <input id="tTime" type="time" value="09:00">
-      <select id="tStart"><option value="first">첫 장소에서 시작</option><option value="here">내 위치에서 출발</option></select>
-    </div>
+  <h2>장소 찾기</h2>
+  <div class="row nowrap">
+    <input id="tQ" type="search" placeholder="DB에 없는 곳 검색 (예: 속초 중앙시장)" autocomplete="off" maxlength="40">
+    <button id="tFind">검색</button>
   </div>
-  <p class="note" id="tMsg">카드의 [담기]로 장소를 넣어. 이동 시간은 카카오 길찾기(출발 시각 교통 반영) 결과 그대로 써.</p>
+  <div id="tFound"></div>
+
+  <h2>여행</h2>
+  <div class="tripHead">
+    <input id="tName" placeholder="여행 이름 (예: 속초 당일)" maxlength="40">
+    <div class="row">
+      <input id="tDate" type="date" aria-label="날짜">
+      <input id="tTime" type="time" value="09:00" aria-label="출발 시각">
+    </div>
+    <select id="tStart" aria-label="출발지"><option value="first">첫 장소에서 시작</option><option value="here">내 위치에서 출발</option></select>
+  </div>
+  <p class="note" id="tMsg">카드의 [여행] 버튼이나 위 검색으로 장소를 넣어.</p>
   <ol id="tStops"></ol>
   <div class="row">
-    <button id="tOrder" class="ghost">가까운 순서로</button>
-    <button id="tCalc">시간 계산</button>
+    <button id="tOrder">가까운 순서로</button>
+    <button id="tCalc" class="primary">시간 계산</button>
   </div>
   <div id="tResult"></div>
   <div class="row">
-    <button id="tText" class="ghost">텍스트 복사</button>
-    <button id="tAI" class="ghost">AI 프롬프트 복사</button>
-    <button id="tSaveDev" class="ghost">이 기기에 저장</button>
-    <button id="tSaveSheet" hidden>시트에 저장</button>
-    <button id="tNew" class="ghost">새 여행</button>
+    <button id="tText">텍스트 복사</button>
+    <button id="tAI">AI 프롬프트 복사</button>
   </div>
-  <h3>저장한 여행</h3>
+  <div class="row">
+    <button id="tSaveDev">이 기기에 저장</button>
+    <button id="tSaveSheet" hidden>시트에 저장</button>
+    <button id="tNew">새 여행</button>
+  </div>
+  <h2>저장한 여행</h2>
   <div id="tList"></div>
 </section>
 

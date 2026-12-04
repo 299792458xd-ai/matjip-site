@@ -1,5 +1,5 @@
 'use strict';
-/* 맛집 사이트 v0.2 — 데이터는 이 파일에 없음. 맛집사이트.gs 웹 앱에서 열쇠로 받아 메모리에만 둠 */
+/* 맛집 사이트 v0.5 — 데이터는 이 파일에 없음. 맛집사이트.gs 웹 앱에서 열쇠로 받아 메모리에만 둠 */
 
 const SKEY = 'matjip.conn';
 const URL_OK = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]{20,}\/exec$/;
@@ -10,17 +10,20 @@ const PAGE = 60;
 const TABS = {
   db: {
     text: ['이름', '지점', '권역', '시군', '동네', '근처키워드', '음식문화', '메뉴', '메뉴태그', '업종', '주소'],
-    filters: ['나라', '권역', '시군', '음식문화', '종합', '주차판정', '영업재확인'],
+    food: '음식문화', park: true,
+    filters: ['나라', '권역', '시군', '종합', '영업재확인'],
     sorts: { 추천순: ['정렬키', -1, 'n'], 구글평점: ['구글평점', -1, 'n'], 주평점: ['주평점', -1, 'n'], 이름순: ['이름', 1, 's'] }
   },
   yt: {
     text: ['식당', '권역', '주소', '음식문화', '메뉴태그', '업종', '평가', '유튜버설명', '채널'],
-    filters: ['나라', '권역', '음식문화', '검증', '방문', '우리DB여부'],
+    food: '음식문화',
+    filters: ['나라', '권역', '검증', '방문', '우리DB여부'],
     sorts: { 언급많은순: ['언급수', -1, 'n'], 최근순: ['최근게시일', -1, 'd'], 구글평점: ['구글평점', -1, 'n'], 이름순: ['식당', 1, 's'] }
   },
   etc: {
     text: ['식당', '구분', '권역', '주소', '평가', '유튜버설명', '채널'],
-    filters: ['구분', '나라', '권역', '검증', '우리DB여부'],
+    food: '구분',
+    filters: ['나라', '권역', '검증', '우리DB여부'],
     sorts: { 언급많은순: ['언급수', -1, 'n'], 최근순: ['최근게시일', -1, 'd'], 구글평점: ['구글평점', -1, 'n'], 이름순: ['식당', 1, 's'] }
   }
 };
@@ -151,17 +154,24 @@ const isPlace = {
   kakao: u => /place\.map\.kakao\.com\/\d+/.test(u)
 };
 const NO_MAP = /비장소|추출잡음|제품·메뉴|기타서비스/;   // 갈 수 있는 장소가 아닌 항목
-function mapLinks(box, r, name, area) {
+/** 카드 버튼 줄: 여행 · 네이버 · 카카오 · 구글 (글자는 이것만). 매장 상세 = 채움, 검색 결과 = 점선 */
+function mapLinks(box, r, name, area, pick) {
   if (NO_MAP.test(r.구분 || '')) return box.append(el('span', 'note', '방문 장소 아님 — 지도 없음'));
   area = area || '';
   const q = encodeURIComponent((name + ' ' + area).trim());
   const kr = !r.나라 || r.나라 === '한국', nid = naverId(r.네이버지도);
-  if (kr || nid) link(box, nid ? '네이버지도' : '네이버 검색', naverUrl(r, name, area), 'naver');
-  const kk = safe(r.카카오맵), gg = safe(r.구글맵);
-  if (kr) link(box, kk && isPlace.kakao(kk) ? '카카오' : '카카오 검색', kk || 'https://map.kakao.com/?q=' + q);
-  link(box, gg && isPlace.google(gg) ? '구글' : '구글 검색', gg || 'https://www.google.com/maps/search/?api=1&query=' + q);
-  link(box, '타베로그', r.타베로그);
-  link(box, '레빗', r.레빗링크);
+  const kk = safe(r.카카오맵), gg = safe(r.구글맵), kp = kk && isPlace.kakao(kk), gp = gg && isPlace.google(gg);
+  if (pick) box.append(pick);
+  if (kr || nid) link(box, '네이버', naverUrl(r, name, area), 'naver' + (nid ? '' : ' s'));
+  if (kr) link(box, '카카오', kk || 'https://map.kakao.com/?q=' + q, 'kakao' + (kp ? '' : ' s'));
+  link(box, '구글', gg || 'https://www.google.com/maps/search/?api=1&query=' + q, 'google' + (gp ? '' : ' s'));
+  box.querySelectorAll('a.btn').forEach(x => x.setAttribute('aria-label', x.textContent + (x.classList.contains('s') ? ' 검색 결과' : ' 매장 상세')));
+}
+/** 작은 글자 링크 줄 (영상·타베로그·레빗) */
+function subLinks(card, list) {
+  const box = el('div', 'sublinks');
+  list.forEach(([t, u]) => { u = safe(u); if (!u) return; const a = el('a', '', t); a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; box.append(a); });
+  if (box.childNodes.length) card.append(box);
 }
 function more(card, pairs) {
   const rows = pairs.filter(p => p[1]);
@@ -172,51 +182,56 @@ function more(card, pairs) {
   d.append(dl); card.append(d);
 }
 
+const pickOf = (r, tab) => window.pickBtn && !NO_MAP.test(r.구분 || '') ? pickBtn(r, tab) : null;
+const fullName = r => r.이름 + (r.지점 && r.지점 !== '단일' ? ' ' + r.지점 : '');
+
 function cardDb(r) {
   const c = el('article', 'card');
-  const h = el('h3'); h.append(el('span', '', r.이름 + (r.지점 && r.지점 !== '단일' ? ' ' + r.지점 : '')));
+  const h = el('h3'); h.append(el('span', '', fullName(r)));
   if (r.종합) h.append(el('span', 'tag ' + (r.종합 === '통과' ? 'good' : ''), r.종합));
-  if (r.레빗점수) h.append(el('span', 'tag', '레빗 ' + r.레빗점수));
   c.append(h);
-  c.append(el('p', 'sub', join(kmText(r), [r.권역, r.시군, r.동네].filter(Boolean).join(' '), r.음식문화 || r.업종, r.가격1인 && '1인 ' + r.가격1인)));
-  // 주차는 세 가지를 따로: 가게 자체 주차 / 주변 주차장(후보) / 도보 경로(아직 조사 안 함)
-  const park = join(r.주차판정 && '주차 ' + r.주차판정, r.식당주차 && '가게 주차 ' + r.식당주차, r.근처주차 && '주변 주차장 ' + r.근처주차 + '(후보·도보 미확인)');
-  if (park) c.append(el('p', 'line park', park));
-  if (r.식당주차_메모 || r.근처주차_메모) c.append(el('p', 'memo', cut(join(r.식당주차_메모, r.근처주차_메모), 140)));
-  const open = el('p', 'line', join(r.영업상태 && r.영업상태 + ' · ' + checked(r.영업_조회일), r.정기휴무 && r.정기휴무 !== '없음' && '휴무 ' + r.정기휴무));
-  // 재확인 기한 지난 곳이 거의 전부라 '영업중'이 아닌 곳만 경고 (주기 설계 정해지면 바꿈)
-  if (r.영업상태 !== '영업중') open.append(el('span', 'tag warn', r.영업상태 ? '확인 필요' : '영업 미확인'));
+  if (r.음식문화 || r.업종) c.append(el('span', 'food', r.음식문화 || r.업종));
+  c.append(el('p', 'sub', join(kmText(r), [r.권역, r.시군, r.동네].filter(Boolean).join(' '), r.가격1인 && '1인 ' + r.가격1인 + '원')));
+  // 주차: 가게 자체 / 주변 주차장(후보, 도보 미확인) / 판정 — 따로 읽히게
+  const pb = el('div', 'parkbox');
+  pb.append(el('b', '', '가게 주차 ' + (r.식당주차 || '정보 없음')));
+  if (r.근처주차) pb.append(el('span', '', '주변 주차장 후보 ' + r.근처주차 + ' · 도보 미확인'));
+  if (r.주차판정) pb.append(el('small', r.주차판정 === '통과' ? 'ok' : '', '주차 ' + r.주차판정));
+  c.append(pb);
+  const open = el('p', 'line');
+  if (r.영업상태 === '영업중') open.append(el('b', '', '영업 중'), document.createTextNode(' · ' + checked(r.영업_조회일)));
+  else open.append(el('b', 'warnTxt', r.영업상태 ? r.영업상태 + ' — 확인 필요' : '영업 미확인'));
+  if (r.정기휴무 && r.정기휴무 !== '없음') open.append(document.createTextNode(' · 휴무 ' + r.정기휴무));
   c.append(open);
+  if (r.메뉴) c.append(el('p', 'menu', '대표 메뉴 · ' + cut(r.메뉴, 60)));
   const main = r.나라 === '일본' ? '타베로그' : '카카오';
-  c.append(el('p', 'line', join(
-    r.주평점 && `${main} ${r.주평점}${r.주평점_리뷰수 ? ' (' + r.주평점_리뷰수 + ')' : ''}${r.주평점구간 ? ' ' + r.주평점구간 : ''}`,
-    r.구글평점 && `구글 ${r.구글평점}${r.구글_리뷰수 ? ' (' + r.구글_리뷰수 + ')' : ''}${r.구글구간 ? ' ' + r.구글구간 : ''}`,
-    r.평점충돌)));
-  if (r.메뉴) c.append(el('p', 'memo', cut(r.메뉴, 120)));
-  const b = el('div', 'links'); mapLinks(b, r, r.이름 + (r.지점 && r.지점 !== '단일' ? ' ' + r.지점 : ''), r.동네 || r.시군 || r.권역); c.append(b);
-  if (window.pickBtn) b.prepend(pickBtn(r, 'db'));
-  more(c, [['주소', r.주소], ['영업시간', r.영업시간], ['영업 확인일', r.영업_조회일], ['1인', r['1인이용']], ['예약', r.예약],
-    ['웨이팅', r.웨이팅], ['태그', r.메뉴태그], ['메모', r.메모], ['ID', r.식당ID]]);
+  const rate = join(r.주평점 && `${main} ${r.주평점}${r.주평점_리뷰수 ? ' (' + r.주평점_리뷰수 + ')' : ''}`,
+    r.구글평점 && `구글 ${r.구글평점}${r.구글_리뷰수 ? ' (' + r.구글_리뷰수 + ')' : ''}`, r.레빗점수 && '레빗 ' + r.레빗점수);
+  if (rate) c.append(el('p', 'rate', rate));
+  const b = el('div', 'links'); mapLinks(b, r, fullName(r), r.동네 || r.시군 || r.권역, pickOf(r, 'db')); c.append(b);
+  subLinks(c, [['타베로그', r.타베로그], ['레빗', r.레빗링크]]);
+  more(c, [['주소', r.주소], ['영업시간', r.영업시간], ['주차 메모', join(r.식당주차_메모, r.근처주차_메모)], ['평점 메모', join(r.주평점구간, r.구글구간, r.평점충돌)],
+    ['1인', r['1인이용']], ['예약', r.예약], ['웨이팅', r.웨이팅], ['태그', r.메뉴태그], ['메모', r.메모], ['ID', r.식당ID]]);
   return c;
 }
 
 function cardYt(r) {
   const c = el('article', 'card');
   const h = el('h3'); h.append(el('span', '', r.식당));
-  if (r.구분) h.append(el('span', 'tag', r.구분));
   if (r.검증) h.append(el('span', 'tag ' + (r.검증 === '확인' ? 'good' : ''), r.검증));
   if (r.우리DB) h.append(/\?$/.test(r.우리DB) ? el('span', 'tag warn', '우리DB 후보·지점 확인') : el('span', 'tag good', '우리DB'));
   c.append(h);
-  c.append(el('p', 'sub', join(kmText(r), [r.나라 !== '한국' && r.나라, r.권역].filter(Boolean).join(' '), r.음식문화 || r.업종,
-    r.채널 && r.채널 + (Number(r.언급수) > 1 ? ` 외 (${r.언급수}회)` : ''), r.최근게시일)));
-  if (r.평가) c.append(el('p', 'line', cut(r.평가, 140)));
+  const kind = r.음식문화 || r.업종 || r.구분;
+  if (kind) c.append(el('span', 'food', kind));
+  c.append(el('p', 'sub', join(kmText(r), [r.나라 !== '한국' && r.나라, r.권역].filter(Boolean).join(' '),
+    r.채널 && r.채널 + (Number(r.언급수) > 1 ? ` 외 ${r.언급수}회` : ''), r.최근게시일)));
+  if (r.평가) c.append(el('p', 'line', cut(r.평가, 120)));
   const etc = join(r.가격, r.웨이팅 && '웨이팅 ' + r.웨이팅, r.영업언급, r.구글평점 && `구글 ${r.구글평점}${r.구글리뷰수 ? ' (' + r.구글리뷰수 + ')' : ''}`);
-  if (etc) c.append(el('p', 'memo', etc));
+  if (etc) c.append(el('p', 'rate', etc));
   const b = el('div', 'links');
-  mapLinks(b, r, r.식당, (r.주소 || '').split(' ').slice(0, 2).join(' ') || r.권역);
-  (r.시각링크 || r.영상링크 || '').split(/\s+/).filter(Boolean).slice(0, 2).forEach((u, i) => link(b, '영상' + (i + 1), u, 'yt'));
+  mapLinks(b, r, r.식당, (r.주소 || '').split(' ').slice(0, 2).join(' ') || r.권역, pickOf(r, S.tab));
   c.append(b);
-  if (window.pickBtn && !NO_MAP.test(r.구분 || '')) b.prepend(pickBtn(r, S.tab));
+  subLinks(c, (r.시각링크 || r.영상링크 || '').split(/\s+/).filter(Boolean).slice(0, 3).map((u, i) => ['▶ 영상 ' + (i + 1), u]));
   more(c, [['주소', r.주소], ['유튜버 설명', r.유튜버설명], ['최근 영상', r.최근영상], ['방문', r.방문], ['태그', r.메뉴태그], ['우리DB', r.우리DB]]);
   return c;
 }
@@ -227,21 +242,37 @@ function match(r, skip) {
 }
 
 /** 필터 칸마다 '다른 필터에 맞는 줄'로 개수를 셈 → 권역 고르면 시군도 그 권역 것만 뜸 */
+function counts(rows, f) {
+  const cnt = new Map();
+  rows.forEach(r => { if (r[f] && match(r, f)) cnt.set(r[f], (cnt.get(r[f]) || 0) + 1); });
+  return [...cnt].sort((a, b) => b[1] - a[1]);
+}
+function fillSelect(s, f, label, rows) {
+  const list = counts(rows, f);
+  s.replaceChildren(new Option(label, ''));
+  list.forEach(([k, n]) => s.append(new Option(`${k} (${n})`, k)));
+  if (S.sel[f] && !list.some(x => x[0] === S.sel[f])) s.append(new Option(`${S.sel[f]} (0)`, S.sel[f]));
+  s.value = S.sel[f] || '';
+}
+/** 빠른 줄(음식 종류·주차 통과) + 접힌 조건. 개수는 '다른 조건에 맞는 줄' 기준 → 권역 고르면 시군도 그 권역 것만 */
 function buildFilters() {
   const t = TABS[S.tab], rows = S.data[S.tab] || [], box = $('selects');
+  fillSelect($('qFood'), t.food, t.food === '구분' ? '종류 전체' : '음식 종류', rows);
+  $('qFood').classList.toggle('on', !!S.sel[t.food]);
+  $('qPark').hidden = !t.park;
+  $('qPark').setAttribute('aria-pressed', String(S.sel.주차판정 === '통과'));
+  $('qPark').textContent = (S.sel.주차판정 === '통과' ? '✓ ' : '') + '주차 통과';
   box.replaceChildren();
   t.filters.forEach(f => {
     if (!rows.some(r => r[f])) return;
-    const cnt = new Map();
-    rows.forEach(r => { if (r[f] && match(r, f)) cnt.set(r[f], (cnt.get(r[f]) || 0) + 1); });
     const s = el('select'); s.dataset.f = f;
-    s.append(new Option(f.replace('여부', '') + ' 전체', ''));
-    [...cnt].sort((a, b) => b[1] - a[1]).forEach(([k, n]) => s.append(new Option(`${k} (${n})`, k)));
-    if (S.sel[f] && !cnt.has(S.sel[f])) s.append(new Option(`${S.sel[f]} (0)`, S.sel[f]));
-    s.value = S.sel[f] || '';
+    fillSelect(s, f, f.replace('여부', '') + ' 전체', rows);
     s.onchange = () => { S.sel[f] = s.value; S.shown = PAGE; buildFilters(); render(); };
     box.append(s);
   });
+  const n = t.filters.filter(f => S.sel[f]).length + (S.here && S.rad ? 1 : 0);
+  $('condN').textContent = n ? String(n) : '';
+  $('btnCond').classList.toggle('on', n > 0);
 }
 
 function filtered() {
@@ -274,6 +305,7 @@ function render() {
     (!rows.length && $('q').value.trim() ? ' · 검색 결과 없음' : S.fuzzy.length ? ` · '${S.fuzzy.join(' ')}' 정확히 맞는 게 없어서 비슷한 말로 찾음` : '');
   $('list').replaceChildren(...rows.slice(0, S.shown).map(make));
   $('more').hidden = rows.length <= S.shown;
+  document.querySelector('.legend').hidden = !$('list').querySelector('a.btn.s');
 }
 
 function setSorts() {
@@ -325,7 +357,7 @@ function fail(e) {
 }
 
 function openSetup(msg) {
-  $('setup').hidden = false; $('main').hidden = true;
+  $('setup').hidden = false; $('main').hidden = true; $('trip').hidden = true; $('dataBox').hidden = !S.conn;
   const p = getPending();
   $('inUrl').value = S.conn?.url || p?.url || $('inUrl').value;
   $('inKey').value = p ? p.key : ''; $('fp').hidden = !p;
@@ -376,26 +408,30 @@ $('q').oninput = () => { S.shown = PAGE; render(); };
 $('sort').onchange = () => { S.shown = PAGE; render(); };
 $('btnReset').onclick = () => { $('q').value = ''; S.sel = {}; $('sort').selectedIndex = 0; S.shown = PAGE; buildFilters(); render(); };
 function locOff() {
-  S.here = null; S.rad = 0; $('rad').value = '0'; $('rad').hidden = true; $('btnLoc').textContent = '📍 내 위치';
+  S.here = null; S.rad = 0; $('rad').value = '0'; $('rad').hidden = true; locLook(false);
   const s = $('sort').value; setSorts(); $('sort').value = s === '가까운순' ? '' : s;
   if (!$('sort').value) $('sort').selectedIndex = 0;
-  S.shown = PAGE; render();
+  S.shown = PAGE; buildFilters(); render();
 }
+function locLook(on) { const b = $('btnLoc'); b.textContent = on ? '✓ 내 위치' : '📍 내 위치'; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); }
 $('btnLoc').onclick = () => {
   if (S.here) return locOff();   // 켜져 있으면 끔
   if (!navigator.geolocation) return void ($('count').textContent = '이 브라우저는 위치를 못 씀');
   $('btnLoc').textContent = '찾는 중…';
   navigator.geolocation.getCurrentPosition(p => {
     S.here = [p.coords.latitude, p.coords.longitude];   // 위치는 이 화면 메모리에만, 어디에도 안 보냄
-    $('btnLoc').textContent = '📍 위치 끄기'; $('rad').hidden = false;
+    locLook(true); $('rad').hidden = false; buildFilters();
     setSorts(); $('sort').value = '가까운순'; S.shown = PAGE; render();
   }, err => {
-    $('btnLoc').textContent = '📍 내 위치';
+    locLook(false);
     $('count').textContent = { 1: '위치 권한이 꺼져 있음 (설정 → 개인정보 보호 → 위치 서비스 → Safari 웹 사이트)', 2: '지금 위치를 못 잡음 — 잠시 뒤 다시', 3: '위치 찾는 데 시간 초과 — 다시 눌러 봐' }[err.code] || '위치를 못 가져옴';
   }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
 };
-$('rad').onchange = () => { S.rad = Number($('rad').value); S.shown = PAGE; render(); };
-$('btnReload').onclick = () => show(S.tab, true);
+$('rad').onchange = () => { S.rad = Number($('rad').value); S.shown = PAGE; buildFilters(); render(); };
+$('btnReload').onclick = () => { $('setup').hidden = true; if (S.tab === 'trip' || !S.tab) S.tab = 'db'; $('main').hidden = false; show(S.tab, true); };
+$('qFood').onchange = () => { S.sel[TABS[S.tab].food] = $('qFood').value; S.shown = PAGE; buildFilters(); render(); };
+$('qPark').onclick = () => { S.sel.주차판정 = S.sel.주차판정 === '통과' ? '' : '통과'; S.shown = PAGE; buildFilters(); render(); };
+$('btnCond').onclick = () => { const o = $('cond').hidden; $('cond').hidden = !o; $('btnCond').setAttribute('aria-expanded', String(o)); };
 $('more').onclick = () => { S.shown += PAGE; render(); };
 
 // trip.js(담기 버튼)까지 다 읽은 뒤 시작

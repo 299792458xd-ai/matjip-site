@@ -28,15 +28,40 @@ function pickItem(r, tab) {
   };
 }
 function pickBtn(r, tab) {
-  const d = draft(), key = tab === 'db' ? r.식당ID : r.키, has = () => d.stops.some(s => s.key === key);
-  const b = el('button', 'btn pick', has() ? '담음 ✓' : '담기');
-  if (isNaN(parseFloat(r.위도)) || isNaN(parseFloat(r.경도))) { b.disabled = true; b.textContent = '좌표 없음'; return b; }
+  const d = draft(), key = tab === 'db' ? r.식당ID : r.키, has = () => draft().stops.some(s => s.key === key);
+  const b = el('button', 'btn trip');
+  const look = () => { const on = has(); b.textContent = on ? '✓ 여행' : '＋ 여행'; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); };
+  if (isNaN(parseFloat(r.위도)) || isNaN(parseFloat(r.경도))) { b.disabled = true; b.textContent = '여행'; b.title = '좌표가 없어 담을 수 없음'; return b; }
   b.onclick = () => {
-    if (has()) d.stops = d.stops.filter(s => s.key !== key);
-    else d.stops.push(pickItem(r, tab));
-    d.result = null; saveDraft(); b.textContent = has() ? '담음 ✓' : '담기';
+    const d = draft();
+    if (has()) d.stops = d.stops.filter(s => s.key !== key); else d.stops.push(pickItem(r, tab));
+    d.result = null; saveDraft(); look();
   };
+  look();
   return b;
+}
+
+/* ───── 카카오 장소 검색 (DB에 없는 곳) ───── */
+const KIND = { FD6: '식당', CE7: '카페', AT4: '관광', CT1: '관광', AD5: '숙소', PK6: '주차' };
+async function findPlace() {
+  const q = $('tQ').value.trim(), box = $('tFound');
+  if (q.length < 2) return msg('두 글자 이상 넣어 줘');
+  box.replaceChildren(el('p', 'note', '카카오에서 찾는 중…'));
+  try {
+    const j = await api(S.conn, { act: 'search', q });
+    box.replaceChildren();
+    if (!j.places.length) return box.append(el('p', 'note', '검색 결과 없음'));
+    j.places.forEach(p => {
+      const it = { tab: 'ext', key: 'k:' + p.id, kind: KIND[p.code] || '기타', name: p.name, x: +p.x, y: +p.y, addr: p.addr, hours: '', closed: '', park: '', ext: true, url: p.url, stay: STAY };
+      const row = el('div', 'found');
+      const info = el('div'); info.append(el('b', '', p.name), el('small', '', join(p.cat, p.addr)));
+      const b = el('button', 'btn trip');
+      const has = () => draft().stops.some(s => s.key === it.key);
+      const look = () => { b.textContent = has() ? '✓ 여행' : '＋ 여행'; b.classList.toggle('on', has()); };
+      b.onclick = () => { const d = draft(); if (has()) d.stops = d.stops.filter(s => s.key !== it.key); else d.stops.push(Object.assign({}, it)); d.result = null; saveDraft(); look(); drawTrip(); };
+      look(); row.append(info, b); box.append(row);
+    });
+  } catch (e) { box.replaceChildren(el('p', 'note', e.message === 'request' ? '웹 앱이 예전 버전이야 — 새 버전 배포 필요' : '검색 실패')); }
 }
 
 /* ───── 영업시간 검사 (시트 [영업시간]·[정기휴무] 글자 그대로 읽음) ───── */
@@ -57,6 +82,7 @@ const clock = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String
 function warnings(s, arrive, leave, dateStr) {
   if (!arrive) return [];
   const info = dayInfo(s, dateStr), a = hm(...arrive.slice(11).split(':')), l = a + (+s.stay || 0);
+  if (s.ext) return [['gray', '외부 장소 — 영업시간 직접 확인']];
   if (!info) return s.kind === '식당' ? [['gray', '영업시간 정보 없음']] : [];
   if (info.off) return [['warn', '그날 휴무']];
   const r = info.ranges.find(([x, y]) => a >= x && a < y);
@@ -94,7 +120,7 @@ async function calc() {
     const start = d.start === 'here' ? await here() : null;
     const j = await api(S.conn, { act: 'route', date: d.date, time: d.time, start,
       stops: d.stops.map(s => ({ x: s.x, y: s.y, name: s.name, stay: s.stay })) });
-    d.result = { start, legs: j.legs, times: j.times, at: new Date().toISOString() };
+    d.result = { start, legs: j.legs, times: j.times, parking: j.parking || null, at: new Date().toISOString() };
     saveDraft(); drawTrip();
     const bad = j.legs.filter(l => !l.ok).length;
     msg(bad ? `조회 실패 구간 ${bad}개 — 그 뒤 시간은 비워 둠 (추정으로 안 채움). [AI 프롬프트 복사]로 확인 가능` : '카카오 길찾기 결과 그대로 계산함');
@@ -117,35 +143,50 @@ function legLink(a, b) {
 }
 function stopRow(s, i) {
   const d = draft(), li = el('li', 'tstop');
-  li.append(el('b', '', s.name), el('span', 'tag', s.kind));
-  const st = el('input'); st.type = 'number'; st.min = 0; st.max = 600; st.step = 10; st.value = s.stay; st.className = 'stay';
+  const head = el('div', 'thead'); head.append(el('b', '', s.name), el('span', 'food', s.kind));
+  if (s.ext) head.append(el('span', 'tag', '외부'));
+  li.append(head);
+  const st = el('input'); st.type = 'number'; st.min = 0; st.max = 600; st.step = 10; st.value = s.stay; st.className = 'stay'; st.setAttribute('aria-label', '머무는 분');
   st.onchange = () => { s.stay = Math.max(0, Math.min(600, +st.value || 0)); d.result = null; saveDraft(); drawTrip(); };
-  const box = el('span', 'tbtns'); box.append(st, el('span', 'note', '분'));
+  const stayRow = el('div', 'tstay'); stayRow.append(el('span', 'note', '머무는 시간'), st, el('span', 'note', '분'));
+  li.append(stayRow);
+  const box = el('div', 'tbtns');
   const mv = (dx) => { const j = i + dx; if (j < 0 || j >= d.stops.length) return; [d.stops[i], d.stops[j]] = [d.stops[j], d.stops[i]]; d.result = null; saveDraft(); drawTrip(); };
-  [['↑', () => mv(-1)], ['↓', () => mv(1)], ['✕', () => { d.stops.splice(i, 1); d.result = null; saveDraft(); drawTrip(); }]]
-    .forEach(([t, f]) => { const b = el('button', 'ghost', t); b.onclick = f; box.append(b); });
+  [['위로', () => mv(-1)], ['아래로', () => mv(1)], ['삭제', () => { d.stops.splice(i, 1); d.result = null; saveDraft(); drawTrip(); }]]
+    .forEach(([t, f]) => { const b = el('button', 'small', t); b.onclick = f; box.append(b); });
   li.append(box);
-  if (s.park) li.append(el('p', 'memo', s.park));
   return li;
 }
+function bigTime(label, hhmm) { const s = el('span', 'tt'); s.append(document.createTextNode(label + ' '), el('b', '', hhmm)); return s; }
 function drawResult() {
   const d = draft(), r = d.result, box = $('tResult');
   box.replaceChildren();
   if (!r) return;
+  box.append(el('h3', 'ttitle', (d.name || '여행') + ' 시간표'), el('p', 'note', `${d.date} · 이동 시간은 카카오 길찾기 결과 그대로`));
   const pts = (r.start ? [r.start] : []).concat(d.stops), times = r.times;
   pts.forEach((p, i) => {
     if (i > 0) {
       const l = r.legs[i - 1], line = el('div', 'leg');
-      line.append(el('span', '', l.ok ? `🚗 ${l.min}분 · ${l.km}km (카카오 ${l.mode === 'future' ? '출발 시각 교통' : '실시간'})` : `🚗 조회 실패 (${l.why || ''})`));
+      line.append(el('span', '', l.ok ? `차로 ${l.min}분 · ${l.km}km` + (l.mode === 'live' ? ' (지금 교통)' : '') : `이동 시간 모름 (${l.why || '조회 실패'})`));
       line.append(legLink(pts[i - 1], p));
       box.append(line);
     }
-    const t = times[i] || {}, card = el('div', 'tcard');
-    const when = !t.arrive ? '시간 모름' : i === 0 && r.start ? `${t.leave.slice(11)} 출발` : `${t.arrive.slice(11)} 도착 → ${t.leave.slice(11)} 출발`;
-    card.append(el('b', '', when + ' · ' + p.name));
-    if (p.addr) card.append(el('p', 'memo', p.addr));
+    const t = times[i] || {}, card = el('div', 'tcard'), isStart = i === 0 && r.start;
+    card.append(el('b', 'tname', isStart ? '출발 · ' + p.name : `${r.start ? i : i + 1}. ${p.name}`));
+    const tr = el('div', 'ttimes');
+    if (!t.arrive) tr.append(el('span', 'note', '시간 모름'));
+    else if (isStart) tr.append(bigTime('출발', t.leave.slice(11)));
+    else tr.append(bigTime('도착', t.arrive.slice(11)), bigTime('출발', t.leave.slice(11)));
+    card.append(tr);
+    if (!isStart) warnings(p, t.arrive, t.leave, d.date).forEach(([c, w]) => card.append(el('p', 'twarn ' + c, w)));
     if (p.park) card.append(el('p', 'memo', p.park));
-    if (!(i === 0 && r.start)) warnings(p, t.arrive, t.leave, d.date).forEach(([c, w]) => card.append(el('p', 'tag ' + c, w)));
+    const near = r.parking && r.parking[i];
+    if (near && near.length) {
+      const pk = el('p', 'nearpark'); pk.append(document.createTextNode('🅿 근처 주차장 '));
+      near.forEach((q, k) => { const a = el('a', '', `${q.name} ${q.dist}m`); const u = safe(q.url); if (u) { a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; } if (k) pk.append(document.createTextNode(' · ')); pk.append(a); });
+      pk.append(el('small', '', ' (요금·빈자리 정보 없음)'));
+      card.append(pk);
+    } else if (near) card.append(el('p', 'memo', '🅿 500m 안 주차장 못 찾음'));
     box.append(card);
   });
 }
@@ -254,6 +295,8 @@ bind('tOrder', 'onclick', async () => {
   if (draft().start === 'here') { try { orderNear(await here()); } catch (e) { msg(e.message); } } else orderNear(null);
 });
 bind('tCalc', 'onclick', calc);
+bind('tFind', 'onclick', findPlace);
+bind('tQ', 'onkeydown', e => { if (e.key === 'Enter') findPlace(); });
 bind('tText', 'onclick', () => copy(asText(), '일정 텍스트 복사함'));
 bind('tAI', 'onclick', () => copy(asPrompt(), 'AI 프롬프트 복사함 — GPT 등에 붙여넣기'));
 bind('tSaveDev', 'onclick', saveDev);
