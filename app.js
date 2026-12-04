@@ -73,12 +73,24 @@ async function api(conn, body) {
 
 async function fetchTab(conn, want, fresh) {
   const { cols, data } = (await api(conn, { want, fresh: !!fresh })).rows;
-  return data.map(a => {
+  const seen = new Map(), out = [];
+  data.forEach(a => {
     const r = {};
     cols.forEach((c, i) => { r[c] = a[i] == null ? '' : String(a[i]); });
-    if ('우리DB' in r) r.우리DB여부 = r.우리DB ? '우리DB에 있음' : '없음';
-    return r;
+    // 우리DB 칸 'KR-중구-035?' = 이름만 비슷한 후보(지점 미확인) — 확정과 구분
+    if ('우리DB' in r) r.우리DB여부 = !r.우리DB ? '없음' : /\?$/.test(r.우리DB) ? '우리DB 후보(지점 확인)' : '우리DB에 있음';
+    // 같은 키(같은 매장)가 시트에 두 번 있으면 카드 하나로: 영상 합치고 언급수는 큰 값
+    const k = r.키 && r.키 + '|' + (r.주소 || '');
+    if (k && seen.has(k)) {
+      const p = seen.get(k);
+      p.영상링크 = [...new Set((p.영상링크 + ' ' + r.영상링크).split(/\s+/).filter(Boolean))].join(' ');
+      p.언급수 = String(Math.max(+p.언급수 || 0, +r.언급수 || 0));
+      return;
+    }
+    if (k) seen.set(k, r);
+    out.push(r);
   });
+  return out;
 }
 
 /* ───── 화면 조각 ───── */
@@ -133,12 +145,21 @@ function naverUrl(r, name, area) {
   return id ? 'https://map.naver.com/p/entry/place/' + id
             : 'https://map.naver.com/p/search/' + encodeURIComponent((name + ' ' + area).trim());
 }
+// 지도에 그 매장이 '찍힌' 링크인지, 그냥 검색인지 버튼 이름으로 구분
+const isPlace = {
+  google: u => /\/maps\/place\/|[?&]cid=|maps\.app\.goo\.gl|goo\.gl\/maps/.test(u),
+  kakao: u => /place\.map\.kakao\.com\/\d+/.test(u)
+};
+const NO_MAP = /비장소|추출잡음|제품·메뉴|기타서비스/;   // 갈 수 있는 장소가 아닌 항목
 function mapLinks(box, r, name, area) {
+  if (NO_MAP.test(r.구분 || '')) return box.append(el('span', 'note', '방문 장소 아님 — 지도 없음'));
+  area = area || '';
   const q = encodeURIComponent((name + ' ' + area).trim());
-  const kr = !r.나라 || r.나라 === '한국';
-  if (kr || naverId(r.네이버지도)) link(box, '네이버지도', naverUrl(r, name, area), 'naver');
-  if (kr) link(box, '카카오', safe(r.카카오맵) || 'https://map.kakao.com/?q=' + q);
-  link(box, '구글', safe(r.구글맵) || 'https://www.google.com/maps/search/?api=1&query=' + q);
+  const kr = !r.나라 || r.나라 === '한국', nid = naverId(r.네이버지도);
+  if (kr || nid) link(box, nid ? '네이버지도' : '네이버 검색', naverUrl(r, name, area), 'naver');
+  const kk = safe(r.카카오맵), gg = safe(r.구글맵);
+  if (kr) link(box, kk && isPlace.kakao(kk) ? '카카오' : '카카오 검색', kk || 'https://map.kakao.com/?q=' + q);
+  link(box, gg && isPlace.google(gg) ? '구글' : '구글 검색', gg || 'https://www.google.com/maps/search/?api=1&query=' + q);
   link(box, '타베로그', r.타베로그);
   link(box, '레빗', r.레빗링크);
 }
@@ -158,7 +179,8 @@ function cardDb(r) {
   if (r.레빗점수) h.append(el('span', 'tag', '레빗 ' + r.레빗점수));
   c.append(h);
   c.append(el('p', 'sub', join(kmText(r), [r.권역, r.시군, r.동네].filter(Boolean).join(' '), r.음식문화 || r.업종, r.가격1인 && '1인 ' + r.가격1인)));
-  const park = join(r.주차판정 && '주차 ' + r.주차판정, r.식당주차 && '가게 ' + r.식당주차, r.근처주차 && '근처 ' + r.근처주차);
+  // 주차는 세 가지를 따로: 가게 자체 주차 / 주변 주차장(후보) / 도보 경로(아직 조사 안 함)
+  const park = join(r.주차판정 && '주차 ' + r.주차판정, r.식당주차 && '가게 주차 ' + r.식당주차, r.근처주차 && '주변 주차장 ' + r.근처주차 + '(후보·도보 미확인)');
   if (park) c.append(el('p', 'line park', park));
   if (r.식당주차_메모 || r.근처주차_메모) c.append(el('p', 'memo', cut(join(r.식당주차_메모, r.근처주차_메모), 140)));
   const open = el('p', 'line', join(r.영업상태 && r.영업상태 + ' · ' + checked(r.영업_조회일), r.정기휴무 && r.정기휴무 !== '없음' && '휴무 ' + r.정기휴무));
@@ -183,7 +205,7 @@ function cardYt(r) {
   const h = el('h3'); h.append(el('span', '', r.식당));
   if (r.구분) h.append(el('span', 'tag', r.구분));
   if (r.검증) h.append(el('span', 'tag ' + (r.검증 === '확인' ? 'good' : ''), r.검증));
-  if (r.우리DB) h.append(el('span', 'tag good', '우리DB'));
+  if (r.우리DB) h.append(/\?$/.test(r.우리DB) ? el('span', 'tag warn', '우리DB 후보·지점 확인') : el('span', 'tag good', '우리DB'));
   c.append(h);
   c.append(el('p', 'sub', join(kmText(r), [r.나라 !== '한국' && r.나라, r.권역].filter(Boolean).join(' '), r.음식문화 || r.업종,
     r.채널 && r.채널 + (Number(r.언급수) > 1 ? ` 외 (${r.언급수}회)` : ''), r.최근게시일)));
@@ -194,7 +216,7 @@ function cardYt(r) {
   mapLinks(b, r, r.식당, (r.주소 || '').split(' ').slice(0, 2).join(' ') || r.권역);
   (r.시각링크 || r.영상링크 || '').split(/\s+/).filter(Boolean).slice(0, 2).forEach((u, i) => link(b, '영상' + (i + 1), u, 'yt'));
   c.append(b);
-  if (window.pickBtn) b.prepend(pickBtn(r, S.tab));
+  if (window.pickBtn && !NO_MAP.test(r.구분 || '')) b.prepend(pickBtn(r, S.tab));
   more(c, [['주소', r.주소], ['유튜버 설명', r.유튜버설명], ['최근 영상', r.최근영상], ['방문', r.방문], ['태그', r.메뉴태그], ['우리DB', r.우리DB]]);
   return c;
 }
@@ -249,7 +271,7 @@ function filtered() {
 function render() {
   const rows = filtered(), make = S.tab === 'db' ? cardDb : cardYt;
   $('count').textContent = `${rows.length}곳` + (S.here && S.rad ? ` (내 위치 ${S.rad}km 안${S.nocoord ? ` · 좌표 없는 ${S.nocoord}곳 빠짐` : ''})` : '') +
-    (S.fuzzy.length ? ` · '${S.fuzzy.join(' ')}' 정확히 맞는 게 없어서 비슷한 말로 찾음` : '');
+    (!rows.length && $('q').value.trim() ? ' · 검색 결과 없음' : S.fuzzy.length ? ` · '${S.fuzzy.join(' ')}' 정확히 맞는 게 없어서 비슷한 말로 찾음` : '');
   $('list').replaceChildren(...rows.slice(0, S.shown).map(make));
   $('more').hidden = rows.length <= S.shown;
 }
@@ -376,5 +398,8 @@ $('rad').onchange = () => { S.rad = Number($('rad').value); S.shown = PAGE; rend
 $('btnReload').onclick = () => show(S.tab, true);
 $('more').onclick = () => { S.shown += PAGE; render(); };
 
-S.conn = loadConn();
-if (S.conn) { $('main').hidden = false; S.tab = ''; show('db'); } else openSetup('처음이면 웹 앱 주소 넣고 [열쇠 만들기]');
+// trip.js(담기 버튼)까지 다 읽은 뒤 시작
+addEventListener('DOMContentLoaded', () => {
+  S.conn = loadConn();
+  if (S.conn) { $('main').hidden = false; S.tab = ''; show('db'); } else openSetup('처음이면 웹 앱 주소 넣고 [열쇠 만들기]');
+});

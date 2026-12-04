@@ -201,8 +201,12 @@ async function delTrip(where, t) {
   try { await api(S.conn, { act: 'delTrip', id: t.id }); loadSheet(); } catch (e) { msg('시트 삭제 실패'); }
 }
 async function loadSheet() {
-  try { T.sheet = (await api(S.conn, { act: 'trips' })).trips || []; } catch (e) { T.sheet = []; }
-  $('tSaveSheet').hidden = S.role !== 'w'; drawList();
+  let why = '';
+  try { T.sheet = (await api(S.conn, { act: 'trips' })).trips || []; }
+  catch (e) { T.sheet = []; why = e.message === 'request' ? '웹 앱이 예전 버전이야 — Apps Script 새 버전 배포 필요' : '시트 여행 목록 못 불러옴'; }
+  $('tSaveSheet').hidden = S.role !== 'w';
+  $('tConn').textContent = why || (S.role === 'w' ? '연결됨 · 쓰기 열쇠 (시트 저장 가능)' : '연결됨 · 읽기 열쇠 (기기 저장만 — 내 기기면 스크립트 속성 KEY_ → WKEY_)');
+  drawList();
 }
 
 /* ───── 복사 ───── */
@@ -237,7 +241,7 @@ ${d.start === 'here' && S.here ? `0. 내 위치 | ${S.here[0].toFixed(5)},${S.he
 /* ───── 화면 전환·버튼 ───── */
 function openTrip() {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === 'trip'));
-  $('main').hidden = true; $('trip').hidden = false; drawTrip(); loadSheet();
+  $('main').hidden = true; $('trip').hidden = false; $('tConn').textContent = '연결 확인 중…'; drawTrip(); loadSheet();
 }
 function closeTrip() { $('trip').hidden = true; $('main').hidden = false; }
 
