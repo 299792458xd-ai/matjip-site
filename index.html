@@ -16,6 +16,7 @@
     <button data-tab="db" class="on">우리DB</button>
     <button data-tab="yt">유튜브</button>
     <button data-tab="etc">기타</button>
+    <button data-tab="trip">여행 <span id="pickCount"></span></button>
   </nav>
   <button id="btnSet" class="ghost" title="설정">⚙︎</button>
 </header>
@@ -41,11 +42,17 @@
 
 <section id="main" hidden>
   <div id="filters">
-    <input id="q" type="search" placeholder="이름·동네·메뉴 (rnrqkq·넹면도 됨)" autocomplete="off">
+    <div class="row nowrap">
+      <input id="q" type="search" placeholder="이름·동네·메뉴 (rnrqkq·넹면도 됨)" autocomplete="off">
+      <button id="btnLoc" class="ghost">📍 내 위치</button>
+    </div>
     <div id="selects"></div>
     <div class="row">
       <select id="sort"></select>
-      <button id="btnLoc" class="ghost">내 위치</button>
+      <select id="rad" hidden>
+        <option value="0">거리 전체</option><option value="1">1km 안</option><option value="3">3km 안</option>
+        <option value="5">5km 안</option><option value="10">10km 안</option><option value="30">30km 안</option>
+      </select>
       <button id="btnReset" class="ghost">초기화</button>
       <button id="btnReload" class="ghost">새로 받기</button>
     </div>
@@ -55,7 +62,35 @@
   <button id="more" class="ghost" hidden>더 보기</button>
 </section>
 
+<section id="trip" hidden>
+  <div class="tripHead">
+    <input id="tName" placeholder="여행 이름" maxlength="40">
+    <div class="row">
+      <input id="tDate" type="date">
+      <input id="tTime" type="time" value="09:00">
+      <select id="tStart"><option value="first">첫 장소에서 시작</option><option value="here">내 위치에서 출발</option></select>
+    </div>
+  </div>
+  <p class="note" id="tMsg">카드의 [담기]로 장소를 넣어. 이동 시간은 카카오 길찾기(출발 시각 교통 반영) 결과 그대로 써.</p>
+  <ol id="tStops"></ol>
+  <div class="row">
+    <button id="tOrder" class="ghost">가까운 순서로</button>
+    <button id="tCalc">시간 계산</button>
+  </div>
+  <div id="tResult"></div>
+  <div class="row">
+    <button id="tText" class="ghost">텍스트 복사</button>
+    <button id="tAI" class="ghost">AI 프롬프트 복사</button>
+    <button id="tSaveDev" class="ghost">이 기기에 저장</button>
+    <button id="tSaveSheet" hidden>시트에 저장</button>
+    <button id="tNew" class="ghost">새 여행</button>
+  </div>
+  <h3>저장한 여행</h3>
+  <div id="tList"></div>
+</section>
+
 <script src="search.js"></script>
 <script src="app.js"></script>
+<script src="trip.js"></script>
 </body>
 </html>

@@ -26,7 +26,8 @@ const TABS = {
 };
 
 const $ = id => document.getElementById(id);
-const S = { tab: 'db', data: {}, sel: {}, shown: PAGE, conn: null, req: 0, here: null, fuzzy: [] };
+const S = { role: 'r', tab: 'db', data: {}, sel: {}, shown: PAGE, conn: null, req: 0, here: null, rad: 0, fuzzy: [], views: {}, wantSort: '' };
+const TAB_NAME = { db: '식당', yt: '유튜브', etc: '유튜브_기타' };
 
 /* ───── 연결 정보 (열쇠는 POST 본문으로만 보냄) ───── */
 function store(kind) { try { return kind === 'local' ? localStorage : sessionStorage; } catch (e) { return null; } }
@@ -55,9 +56,10 @@ async function fingerprint(key) {
   return btoa(String.fromCharCode(...h));
 }
 
-async function fetchTab(conn, want, fresh) {
+/** 웹 앱에 요청 (열쇠는 본문으로만) */
+async function api(conn, body) {
   const res = await fetch(conn.url, {
-    method: 'POST', body: JSON.stringify({ key: conn.key, want, fresh: !!fresh }),
+    method: 'POST', body: JSON.stringify(Object.assign({ key: conn.key }, body)),
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'follow',
     signal: AbortSignal.timeout ? AbortSignal.timeout(45000) : undefined
@@ -65,7 +67,12 @@ async function fetchTab(conn, want, fresh) {
   if (!res.ok) throw new Error('http');
   const j = await res.json();
   if (!j.ok) throw new Error(j.error || 'server');
-  const { cols, data } = j.rows;
+  if (j.role) S.role = j.role;
+  return j;
+}
+
+async function fetchTab(conn, want, fresh) {
+  const { cols, data } = (await api(conn, { want, fresh: !!fresh })).rows;
   return data.map(a => {
     const r = {};
     cols.forEach((c, i) => { r[c] = a[i] == null ? '' : String(a[i]); });
@@ -100,6 +107,13 @@ function km(r) {
   return 12742 * Math.asin(Math.sqrt(x));
 }
 const kmText = r => { const d = km(r); return d == null ? '' : d < 1 ? Math.round(d * 1000) + 'm' : (d < 10 ? d.toFixed(1) : Math.round(d)) + 'km'; };
+/** '2026-09-27' → '9/27 확인(67일 전)' */
+function checked(d) {
+  const m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return '확인일 없음';
+  const days = Math.floor((Date.now() - new Date(+m[1], m[2] - 1, +m[3])) / 864e5);
+  return `${+m[2]}/${+m[3]} 확인` + (days > 0 ? `(${days}일 전)` : '');
+}
 const join = (...a) => a.filter(Boolean).join(' · ');
 const cut = (s, n) => (s && s.length > n ? s.slice(0, n) + '…' : s || '');
 
@@ -147,7 +161,7 @@ function cardDb(r) {
   const park = join(r.주차판정 && '주차 ' + r.주차판정, r.식당주차 && '가게 ' + r.식당주차, r.근처주차 && '근처 ' + r.근처주차);
   if (park) c.append(el('p', 'line park', park));
   if (r.식당주차_메모 || r.근처주차_메모) c.append(el('p', 'memo', cut(join(r.식당주차_메모, r.근처주차_메모), 140)));
-  const open = el('p', 'line', join(r.영업상태, r.정기휴무 && r.정기휴무 !== '없음' && '휴무 ' + r.정기휴무));
+  const open = el('p', 'line', join(r.영업상태 && r.영업상태 + ' · ' + checked(r.영업_조회일), r.정기휴무 && r.정기휴무 !== '없음' && '휴무 ' + r.정기휴무));
   // 재확인 기한 지난 곳이 거의 전부라 '영업중'이 아닌 곳만 경고 (주기 설계 정해지면 바꿈)
   if (r.영업상태 !== '영업중') open.append(el('span', 'tag warn', r.영업상태 ? '확인 필요' : '영업 미확인'));
   c.append(open);
@@ -158,6 +172,7 @@ function cardDb(r) {
     r.평점충돌)));
   if (r.메뉴) c.append(el('p', 'memo', cut(r.메뉴, 120)));
   const b = el('div', 'links'); mapLinks(b, r, r.이름 + (r.지점 && r.지점 !== '단일' ? ' ' + r.지점 : ''), r.동네 || r.시군 || r.권역); c.append(b);
+  if (window.pickBtn) b.prepend(pickBtn(r, 'db'));
   more(c, [['주소', r.주소], ['영업시간', r.영업시간], ['영업 확인일', r.영업_조회일], ['1인', r['1인이용']], ['예약', r.예약],
     ['웨이팅', r.웨이팅], ['태그', r.메뉴태그], ['메모', r.메모], ['ID', r.식당ID]]);
   return c;
@@ -179,6 +194,7 @@ function cardYt(r) {
   mapLinks(b, r, r.식당, (r.주소 || '').split(' ').slice(0, 2).join(' ') || r.권역);
   (r.시각링크 || r.영상링크 || '').split(/\s+/).filter(Boolean).slice(0, 2).forEach((u, i) => link(b, '영상' + (i + 1), u, 'yt'));
   c.append(b);
+  if (window.pickBtn) b.prepend(pickBtn(r, S.tab));
   more(c, [['주소', r.주소], ['유튜버 설명', r.유튜버설명], ['최근 영상', r.최근영상], ['방문', r.방문], ['태그', r.메뉴태그], ['우리DB', r.우리DB]]);
   return c;
 }
@@ -215,7 +231,10 @@ function filtered() {
     if (kind === 'n') { const n = parseFloat(v.replace(/,/g, '')); return isNaN(n) ? null : n; }
     return v || null;
   };
-  const found = search((S.data[S.tab] || []).filter(r => match(r)), $('q').value, t.text);
+  let base = (S.data[S.tab] || []).filter(r => match(r));
+  S.nocoord = 0;
+  if (S.here && S.rad) base = base.filter(r => { const d = km(r); if (d == null) S.nocoord++; return d != null && d <= S.rad; });
+  const found = search(base, $('q').value, t.text);
   S.fuzzy = found.fuzzy;
   const out = found.rows;
   return out.sort((a, b) => {
@@ -229,7 +248,8 @@ function filtered() {
 
 function render() {
   const rows = filtered(), make = S.tab === 'db' ? cardDb : cardYt;
-  $('count').textContent = `${rows.length}곳` + (S.fuzzy.length ? ` · '${S.fuzzy.join(' ')}' 정확히 맞는 게 없어서 비슷한 말로 찾음` : '');
+  $('count').textContent = `${rows.length}곳` + (S.here && S.rad ? ` (내 위치 ${S.rad}km 안${S.nocoord ? ` · 좌표 없는 ${S.nocoord}곳 빠짐` : ''})` : '') +
+    (S.fuzzy.length ? ` · '${S.fuzzy.join(' ')}' 정확히 맞는 게 없어서 비슷한 말로 찾음` : '');
   $('list').replaceChildren(...rows.slice(0, S.shown).map(make));
   $('more').hidden = rows.length <= S.shown;
 }
@@ -242,29 +262,44 @@ function setSorts() {
 
 async function show(tab, reload) {
   const id = ++S.req, conn = S.conn;
-  if (tab !== S.tab) { $('q').value = ''; S.sel = {}; }
+  if (tab !== S.tab) {   // 탭마다 검색어·필터·정렬을 기억했다가 돌아오면 그대로
+    if (S.tab) S.views[S.tab] = { q: $('q').value, sel: S.sel, sort: $('sort').value };
+    const v = S.views[tab] || {};
+    $('q').value = v.q || ''; S.sel = v.sel || {}; S.wantSort = v.sort || '';
+  }
   S.tab = tab; S.shown = PAGE;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  if (!S.data[tab] || reload) {
-    const keepSort = $('sort').value;
-    $('count').textContent = '받는 중…'; $('list').replaceChildren(); $('selects').replaceChildren(); $('more').hidden = true;
+  const had = !!S.data[tab];
+  if (!had || reload) {
+    const keepSort = reload ? $('sort').value : S.wantSort;
+    if (had) $('count').textContent = '새로 받는 중…';
+    else { $('count').textContent = '받는 중…'; $('list').replaceChildren(); $('selects').replaceChildren(); $('more').hidden = true; }
     try {
       const rows = await fetchTab(conn, tab, reload);
       if (id !== S.req || conn !== S.conn) return;   // 그사이 다른 탭·연결로 바뀜
-      S.data[tab] = rows; setPending(null);
-      if (reload) { setSorts(); $('sort').value = keepSort; buildFilters(); render(); return; }
+      S.data[tab] = rows; setPending(null); S.wantSort = keepSort;
     } catch (e) {
-      if (id === S.req && conn === S.conn) fail(e);
-      return;
+      if (id !== S.req || conn !== S.conn) return;
+      // 이미 보던 목록이 있으면 그대로 두고 알림만 (열쇠 문제만 연결 화면으로)
+      if (had && e.message !== 'key') return void ($('count').textContent = '새로 받기 실패 — 보던 목록 그대로 · ' + msgOf(e));
+      return fail(e);
     }
   }
-  setSorts(); buildFilters(); render();
+  setSorts();
+  if (S.wantSort) { $('sort').value = S.wantSort; if (!$('sort').value) $('sort').selectedIndex = 0; }
+  S.wantSort = '';
+  buildFilters(); render();
+}
+
+function msgOf(e) {
+  return { key: '열쇠가 등록 안 됐거나 지워졌음 (스크립트 속성 KEY_… 확인)', request: '잘못된 요청',
+    schema: `시트 [${TAB_NAME[S.tab] || ''}] 탭 칸 이름이 바뀌었음 — Apps Script 실행 기록에 빠진 칸 이름 있음`,
+    server: '시트 읽기 실패', timeout: '45초 동안 응답 없음 — 다시 시도', http: '웹 앱 응답 오류 — 배포 설정 확인' }[e.message] || '연결 실패 (주소·인터넷 확인)';
 }
 
 function fail(e) {
-  const m = { key: '열쇠가 등록 안 됐거나 지워졌음 (스크립트 속성 KEY_… 확인)', request: '잘못된 요청', schema: '시트 탭·칸 이름이 바뀌었음', server: '시트 읽기 실패', timeout: '45초 동안 응답 없음 — 다시 [연결]', http: '웹 앱 응답 오류 — 배포 설정 확인' }[e.message];
   $('count').textContent = '';
-  openSetup(m || '연결 실패 (주소·인터넷 확인)');
+  openSetup(msgOf(e));
 }
 
 function openSetup(msg) {
@@ -275,10 +310,15 @@ function openSetup(msg) {
   if (p) $('fpVal').textContent = p.fp;
   $('setMsg').textContent = (msg || '') + (p ? ' · 아까 만든 열쇠 그대로 있음 — 이 지문이 스크립트 속성 값과 같은지 확인' : '');
 }
-function resetView() { S.data = {}; S.sel = {}; $('list').replaceChildren(); $('selects').replaceChildren(); }
+function resetView() { S.data = {}; S.sel = {}; S.views = {}; $('list').replaceChildren(); $('selects').replaceChildren(); }
 
 /* ───── 시작 ───── */
-$('tabs').onclick = e => { const t = e.target.dataset?.tab; if (t && S.conn) show(t); };
+$('tabs').onclick = e => {
+  const t = e.target.closest('button')?.dataset?.tab;
+  if (!t || !S.conn) return;
+  if (t === 'trip') return openTrip();
+  closeTrip(); show(t);
+};
 $('btnSet').onclick = () => { openSetup(S.conn ? '연결됨 — 다른 기기에 쓸 열쇠는 [열쇠 복사]' : ''); if (S.conn) { $('fp').hidden = false; $('fpVal').textContent = ''; } };
 let newKeyArmed = 0;
 $('btnNewKey').onclick = async () => {
@@ -313,16 +353,26 @@ $('btnForget').onclick = () => { forgetConn(); setPending(null); S.conn = null; 
 $('q').oninput = () => { S.shown = PAGE; render(); };
 $('sort').onchange = () => { S.shown = PAGE; render(); };
 $('btnReset').onclick = () => { $('q').value = ''; S.sel = {}; $('sort').selectedIndex = 0; S.shown = PAGE; buildFilters(); render(); };
+function locOff() {
+  S.here = null; S.rad = 0; $('rad').value = '0'; $('rad').hidden = true; $('btnLoc').textContent = '📍 내 위치';
+  const s = $('sort').value; setSorts(); $('sort').value = s === '가까운순' ? '' : s;
+  if (!$('sort').value) $('sort').selectedIndex = 0;
+  S.shown = PAGE; render();
+}
 $('btnLoc').onclick = () => {
+  if (S.here) return locOff();   // 켜져 있으면 끔
   if (!navigator.geolocation) return void ($('count').textContent = '이 브라우저는 위치를 못 씀');
-  $('btnLoc').textContent = '위치 찾는 중…';
+  $('btnLoc').textContent = '찾는 중…';
   navigator.geolocation.getCurrentPosition(p => {
     S.here = [p.coords.latitude, p.coords.longitude];   // 위치는 이 화면 메모리에만, 어디에도 안 보냄
-    $('btnLoc').textContent = '내 위치 ✓';
+    $('btnLoc').textContent = '📍 위치 끄기'; $('rad').hidden = false;
     setSorts(); $('sort').value = '가까운순'; S.shown = PAGE; render();
-  }, () => { $('btnLoc').textContent = '내 위치'; $('count').textContent = '위치 권한이 꺼져 있음 (설정 → Safari → 위치)'; },
-  { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
+  }, err => {
+    $('btnLoc').textContent = '📍 내 위치';
+    $('count').textContent = { 1: '위치 권한이 꺼져 있음 (설정 → 개인정보 보호 → 위치 서비스 → Safari 웹 사이트)', 2: '지금 위치를 못 잡음 — 잠시 뒤 다시', 3: '위치 찾는 데 시간 초과 — 다시 눌러 봐' }[err.code] || '위치를 못 가져옴';
+  }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
 };
+$('rad').onchange = () => { S.rad = Number($('rad').value); S.shown = PAGE; render(); };
 $('btnReload').onclick = () => show(S.tab, true);
 $('more').onclick = () => { S.shown += PAGE; render(); };
 
