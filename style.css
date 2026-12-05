@@ -1,4 +1,4 @@
-/* 맛집 사이트 v0.5 — 휴대폰 우선, 파스텔 최소 색. 부모님도 읽게 기본 글자 16px */
+/* 맛집 사이트 v0.7 — 휴대폰 우선, 파스텔 최소 색. 부모님도 읽게 기본 글자 16px */
 :root{
   --bg:#f5f6f8;--fg:#171a1f;--sub:#515964;--line:#e3e6ea;--card:#fff;--soft:#eef0f3;
   --blue:#2f5fd0;--blue-bg:#e6eeff;--blue-bd:#a9c0f5;
@@ -166,3 +166,48 @@ button.danger{color:var(--gg);border-color:var(--gg-bd)}
 .tpark a{color:var(--fg)}
 .tpark small{font-size:14px;color:var(--sub)}
 button.fold{width:100%;justify-content:flex-start;color:var(--sub);font-weight:600;margin:8px 0}
+.chk{display:flex;align-items:center;gap:8px;margin:22px 0 0;font-size:16px;flex:1 1 140px}
+.chk input{width:22px;height:22px;min-height:0}
+.ttotal{margin:4px 0 10px;font-size:16px;font-weight:700}
+.nearbtns{display:flex;gap:6px;margin-top:10px}
+.nearlist .found:first-child{margin-top:6px}
+
+/* v0.7 — 지도 버튼: 매장 상세 = 중간 톤(이전 진한 원색보다 한 단계 연하게) · 검색 결과 = 연한 색 */
+:root{--nv-m:#a8e0c0;--nv-mb:#6cc193;--nv-mt:#0a4d2a;--kk-m:#ffe680;--kk-mb:#efcc3a;--kk-mt:#3a3000;--gg-m:#f7bfb7;--gg-mb:#e68a7e;--gg-mt:#7d1a11}
+@media (prefers-color-scheme:dark){:root{--nv-m:#1f5c3d;--nv-mb:#2f8058;--nv-mt:#d9f6e6;--kk-m:#5e5214;--kk-mb:#857424;--kk-mt:#fff3b8;--gg-m:#62261f;--gg-mb:#8b3a31;--gg-mt:#ffe1dc}}
+.btn.naver{background:var(--nv-m);border-color:var(--nv-mb);color:var(--nv-mt)}
+.btn.kakao{background:var(--kk-m);border-color:var(--kk-mb);color:var(--kk-mt)}
+.btn.google{background:var(--gg-m);border-color:var(--gg-mb);color:var(--gg-mt)}
+.btn.naver.s{background:var(--nv-bg);border-color:var(--nv-bd);color:var(--nv)}
+.btn.kakao.s{background:var(--kk-bg);border-color:var(--kk-bd);color:var(--kk)}
+.btn.google.s{background:var(--gg-bg);border-color:var(--gg-bd);color:var(--gg)}
+.links.one{grid-template-columns:96px 1fr}
+.links.one>.btn:only-child{grid-column:1/-1}
+.btn.big{font-size:17px}
+/* 짧은 카드: 주차 판정을 첫 줄 오른쪽에 */
+.ptop{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+/* 여행: 동선 그림 · 공공 주차장 · 출발 시각 고치기 */
+.tmapbox{display:block;margin:8px 0 12px;text-decoration:none;color:inherit}
+.tmap{display:block;width:100%;height:auto;background:var(--card);border:1px solid var(--line);border-radius:14px}
+.tline{fill:none;stroke:var(--sub);stroke-width:2;stroke-dasharray:5 4;stroke-linejoin:round}
+.tdot{fill:var(--soft);stroke:var(--line)}
+.tdot.start{fill:var(--blue-bg);stroke:var(--blue-bd)}
+.tdotn{font-size:14px;font-weight:800;fill:var(--fg);text-anchor:middle}
+.tmapbox .note{display:block;margin-top:4px}
+.plot{display:grid;margin:2px 0}
+.plot span{font-size:16px;color:var(--fg)}
+.plot small{font-size:14px;color:var(--sub)}
+button.fix{margin-top:6px;width:100%;color:var(--blue);border-color:var(--blue-bd);font-weight:700}
+.who{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.who b{font-size:16px}
+/* 동선 지도: 오픈스트리트맵 바탕 + 점·선 */
+.tmapwrap{position:relative;aspect-ratio:680/420;overflow:hidden;border:1px solid var(--line);border-radius:14px;background:var(--soft)}
+.ttiles{position:absolute;inset:0}
+.ttiles img{position:absolute;display:block;max-width:none;filter:saturate(.75)}
+@media (prefers-color-scheme:dark){.ttiles img{filter:saturate(.6) brightness(.8)}}
+.tmapwrap .tmap{position:absolute;inset:0;width:100%;height:100%;background:none;border:0;border-radius:0}
+.tmapwrap .tline{stroke:#3d4a5c;stroke-width:5;stroke-dasharray:12 8}
+.tmapwrap .tdot{fill:#fff;stroke:#3d4a5c;stroke-width:2.5}
+.tmapwrap .tdot.start{fill:var(--blue-bg);stroke:var(--blue-bd)}
+.tmapwrap .tdotn{font-size:28px;fill:#1f2630}
+.tosm{position:absolute;right:6px;bottom:4px;font-size:11px;color:#333;background:rgba(255,255,255,.8);padding:1px 5px;border-radius:5px}

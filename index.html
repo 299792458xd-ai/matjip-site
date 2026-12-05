@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="light dark">
 <title>맛집</title>
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 <header>
@@ -31,7 +31,7 @@
     <code id="fpVal"></code>
     <div class="row"><button id="btnCopyFp" class="ghost">지문 복사</button><button id="btnCopyKey" class="ghost">열쇠 복사 (암호 관리자·메모에 보관)</button></div>
   </div>
-  <label class="row"><input id="inKeep" type="checkbox"> 이 기기에 저장 (내 기기에서만)</label>
+  <label class="chk"><input id="inKeep" type="checkbox"> 이 기기에 저장 (내 기기에서만)</label>
   <p class="note">저장 안 하면 탭 닫을 때 지워져서 다음에 열쇠를 다시 넣어야 함(새 열쇠 말고 같은 열쇠 — 암호 관리자에 넣어 두면 편함). 저장하면 같은 깃헙 계정의 다른 사이트(Atlas 등)와 저장 공간을 같이 씀.</p>
   <div class="row">
     <button id="btnGo">연결</button>
@@ -40,8 +40,20 @@
   <p id="setMsg" class="note"></p>
   <div id="dataBox" hidden>
     <h2>데이터</h2>
-    <p class="note">시트를 고친 뒤 바로 보려면 새로 받기 (평소엔 6시간마다 자동)</p>
+    <p class="note">시트가 바뀌면 열 때 알아서 새로 받음. 바로 다시 받고 싶으면 아래 버튼</p>
     <button id="btnReload">지금 탭 새로 받기</button>
+    <label class="chk"><input id="inOffline" type="checkbox" checked> 오프라인에서도 보기 (연결을 이 기기에 저장한 경우만)</label>
+    <p class="note">받은 목록을 이 기기에 넣어 두고, 시트가 바뀌었을 때만 새로 받음. 열쇠가 막히거나 [이 기기에서 지우기] 하면 같이 지워짐</p>
+    <button id="btnOffClear" class="ghost">오프라인 저장본 지우기</button>
+    <h2>보기</h2>
+    <label class="fld">내 지도 앱<select id="inMap"><option value="">지도 버튼 다 보기</option><option value="naver">네이버</option><option value="kakao">카카오</option><option value="google">구글</option></select></label>
+    <p class="note">고르면 카드마다 그 앱 큰 버튼 하나만, 나머지는 아래 작은 글자로</p>
+    <div id="whoBox" hidden>
+      <h2>접속 기록</h2>
+      <p class="note">기기 이름과 마지막 접속만 (쓰기 열쇠에서만 보임)</p>
+      <div id="whoList"></div>
+      <button id="btnWho" class="ghost">새로 보기</button>
+    </div>
   </div>
 </section>
 
@@ -87,12 +99,16 @@
       <label class="fld">출발 시각<input id="tTime" type="time" value="09:00"></label>
     </div>
     <label class="fld">출발지<select id="tStart"><option value="first">첫 장소에서 시작</option><option value="here">내 위치에서 출발</option></select></label>
+    <div class="row">
+      <label class="fld">경로<select id="tPri"><option value="RECOMMEND">추천</option><option value="TIME">빠른 길</option><option value="DISTANCE">짧은 길</option></select></label>
+      <label class="chk"><input id="tNoToll" type="checkbox"> 유료도로 피하기</label>
+    </div>
   </div>
   <p class="note" id="tMsg">카드의 [여행] 버튼이나 위 검색으로 장소를 넣어.</p>
   <button id="tEdit" class="fold" hidden></button>
   <ol id="tStops"></ol>
   <div class="row">
-    <button id="tOrder">가까운 순서로</button>
+    <button id="tOrder">순서 자동 정하기</button>
     <button id="tCalc" class="primary">시간 계산</button>
   </div>
   <div id="tResult"></div>
@@ -110,8 +126,8 @@
   <div id="tList"></div>
 </section>
 
-<script src="search.js?v=9"></script>
-<script src="app.js?v=9"></script>
-<script src="trip.js?v=9"></script>
+<script src="search.js?v=11"></script>
+<script src="app.js?v=11"></script>
+<script src="trip.js?v=11"></script>
 </body>
 </html>
