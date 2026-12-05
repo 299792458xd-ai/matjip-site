@@ -30,7 +30,8 @@ const TABS = {
 };
 
 const $ = id => document.getElementById(id);
-const S = { role: 'r', tab: 'db', data: {}, sel: {}, shown: PAGE, conn: null, req: 0, here: null, rad: 0, fuzzy: [], views: {}, wantSort: '', src: {} };
+const VER = '0.7.1';   // 사이트 파일 버전 — 고칠 때마다 올림 (index.html의 ?v= 숫자와 별개)
+const S = { app: '', role: 'r', tab: 'db', data: {}, sel: {}, shown: PAGE, conn: null, req: 0, here: null, rad: 0, fuzzy: [], views: {}, wantSort: '', src: {} };
 const TAB_NAME = { db: '식당', yt: '유튜브', etc: '유튜브_기타' };
 
 /* ───── 연결 정보 (열쇠는 POST 본문으로만 보냄) ───── */
@@ -94,6 +95,7 @@ async function api(conn, body) {
   const j = await res.json();
   if (!j.ok) throw new Error(j.error || 'server');
   if (j.role) S.role = j.role;
+  if (j.app) S.app = j.app;
   return j;
 }
 
@@ -425,6 +427,8 @@ function openSetup(msg) {
   $('setMsg').textContent = (msg || '') + (p ? ' · 아까 만든 열쇠 그대로 있음 — 이 지문이 스크립트 속성 값과 같은지 확인' : '');
   try { $('inOffline').checked = localStorage.getItem('matjip.offline') !== '0'; } catch (e) { }
   $('inMap').value = mapPref();
+  // 버전: 사이트 파일 · 웹 앱(gs). 웹 앱이 옛날이면 새 버전 배포가 안 된 것
+  $('verLine').textContent = `사이트 v${VER} · 웹 앱 ${S.app ? 'v' + S.app : S.conn ? '옛 버전(v0.7 이전) — 새 버전 배포 필요' : '연결 전'}`;
   $('whoBox').hidden = !(S.conn && S.role === 'w');
   if (!$('whoBox').hidden) drawWho();
 }
