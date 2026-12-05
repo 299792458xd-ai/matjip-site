@@ -245,7 +245,7 @@ function cardDb(r) {
   // 인허가(행안부)는 '신고 기준'이라 방문 확인과 따로 씀: 폐업이면 경고, 최근 '영업'이면 재확인 경고를 끔
   const pd = String(r.인허가확인일 || '').match(/^(\d{4})-(\d{2})-(\d{2})/), pmd = pd ? `${+pd[2]}/${+pd[3]}` : '';
   const permitOk = r.인허가상태 === '영업' && pd && (Date.now() - new Date(+pd[1], pd[2] - 1, +pd[3])) / 864e5 <= 30;
-  if (/폐업/.test(r.인허가상태 || '')) open.append(el('b', 'warnTxt', '폐업 신고됨'), txt(` · 행안부 인허가 ${pmd} 기준`));
+  if (/폐업/.test(r.인허가상태 || '')) open.append(el('b', 'warnTxt', '폐업 신고됨' + (/추정/.test(r.인허가상태) ? ' (추정)' : '')), txt(` · 행안부 인허가 ${pmd} 기준`));
   else if (r.영업상태 === '영업중') {
     const stale = r.영업재확인 === '재확인 필요' && !permitOk;
     open.append(el('b', stale ? 'warnTxt' : '', stale ? '영업 중 · 재확인 필요' : '영업 중'), txt(' · ' + checked(r.영업_조회일)));
