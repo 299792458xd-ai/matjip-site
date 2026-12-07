@@ -7,9 +7,10 @@ const T = { draft: null, sheet: [], geo: new Map() };   // geo: 외부 장소 �
 
 function lsGet(k, d) { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch (e) { return d; } }
 function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
+// 한국 날짜로 내일 (새벽에 UTC로 자르면 '오늘'이 되던 문제)
+function kstDate(addDays) { const t = new Date(Date.now() + 9 * 3600e3 + (addDays || 0) * 864e5); return t.toISOString().slice(0, 10); }
 function newDraft() {
-  const t = new Date(Date.now() + 864e5);
-  return { id: 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: '', date: t.toISOString().slice(0, 10), time: '09:00', start: 'first', stops: [], result: null };
+  return { id: 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: '', date: kstDate(1), time: '09:00', start: 'first', stops: [], result: null };
 }
 function draft() {
   if (!T.draft) { T.draft = lsGet(DKEY, null) || newDraft(); T.draft.stops.forEach(withGeo); }
@@ -179,7 +180,8 @@ function stopRow(s, i) {
   if (s.ext) head.append(el('span', 'tag', '외부'));
   li.append(head);
   const st = el('input'); st.type = 'number'; st.min = 0; st.max = 600; st.step = 10; st.value = s.stay; st.className = 'stay'; st.setAttribute('aria-label', '머무는 분');
-  st.onchange = () => { s.stay = Math.max(0, Math.min(600, +st.value || 0)); d.result = null; saveDraft(); drawTrip(); };
+  // 입력 중엔 값만 저장 — 목록을 다시 그리면 바로 누른 [위로/아래로]가 사라져서 첫 클릭이 씹혔음
+  st.oninput = () => { s.stay = Math.max(0, Math.min(600, +st.value || 0)); if (d.result) { d.result = null; $('tResult').replaceChildren(); } saveDraft(); };
   const stayRow = el('div', 'tstay'); stayRow.append(el('span', 'note', '머무는 시간'), st, el('span', 'note', '분'));
   li.append(stayRow);
   const box = el('div', 'tbtns');
@@ -238,7 +240,7 @@ function drawMap(box, pts, hasStart) {
   });
   wrap.append(tiles, g, el('span', 'tosm', '© OpenStreetMap'));
   const a = el('a', 'tmapbox'); a.href = kakaoRoute(all); a.target = '_blank'; a.rel = 'noopener noreferrer';
-  a.append(wrap, el('span', 'note', (far ? '출발지는 멀어서 지도에서 뺌 · ' : '') + '지도를 누르면 카카오맵에서 이 순서 그대로 길찾기'));
+  a.append(wrap, el('span', 'note', (far ? '출발지는 멀어서 지도에서 뺌 (길찾기에는 들어감) · ' : '') + '지도를 누르면 카카오맵에서 이 순서 그대로 길찾기' + (hasStart || far ? ' — 출발 위치도 카카오에 같이 넘어가요' : '')));
   box.append(a);
 }
 function bigTime(label, hhmm) { const s = el('span', 'tt'); s.append(document.createTextNode(label + ' '), el('b', '', hhmm)); return s; }
@@ -390,7 +392,8 @@ function fromSheet(t) {
   return { id: t.id, name: t.name, date: t.date, time: t.time, start: first ? 'here' : 'first', stops, result: null };
 }
 function saveDev() {
-  const d = draft(), list = lsGet(TKEY, []).filter(t => t.id !== d.id);
+  const d = draft(); delete d.gone;   // 직접 저장하면 다시 살아있는 여행
+  const list = lsGet(TKEY, []).filter(t => t.id !== d.id);
   list.unshift(storable(d)); lsSet(TKEY, list.slice(0, 30)); drawList(); msg('이 기기에 저장함');
 }
 async function saveSheet() {
@@ -408,15 +411,20 @@ async function saveSheet() {
   catch (e) { msg(e.message === 'readonly' ? '이 기기는 읽기 열쇠라 시트 저장 안 됨' : '시트 저장 실패'); }
 }
 async function delTrip(where, t) {
-  if (where === '기기') { lsSet(TKEY, lsGet(TKEY, []).filter(x => x.id !== t.id)); return drawList(); }
+  if (where === '기기') {
+    lsSet(TKEY, lsGet(TKEY, []).filter(x => x.id !== t.id));
+    if (draft().id === t.id) { draft().id = newDraft().id; draft().gone = true; saveDraft(); }   // 열어 둔 초안은 지운 저장본과 끊음 → [새 여행]이 되살리지 않음
+    return drawList();
+  }
   try { await api(S.conn, { act: 'delTrip', id: t.id }); loadSheet(); } catch (e) { msg('시트 삭제 실패'); }
 }
 async function loadSheet() {
   let why = '';
+  if (S.role !== 'w') { T.sheet = []; $('tSaveSheet').hidden = true; $('tConn').textContent = '가족 모드 · 여행은 이 폰에만 저장돼요'; return drawList(); }
   try { T.sheet = (await api(S.conn, { act: 'trips' })).trips || []; }
   catch (e) { T.sheet = []; why = e.message === 'request' ? '웹 앱이 예전 버전이야 — Apps Script 새 버전 배포 필요' : '시트 여행 목록 못 불러옴'; }
   $('tSaveSheet').hidden = S.role !== 'w';
-  $('tConn').textContent = why || (S.role === 'w' ? '연결됨 · 쓰기 열쇠 (시트 저장 가능)' : '연결됨 · 읽기 열쇠 (기기 저장만 — 내 기기면 스크립트 속성 KEY_ → WKEY_)');
+  $('tConn').textContent = why || '연결됨 · 쓰기 열쇠 (시트 저장 가능)';
   drawList();
 }
 
@@ -473,5 +481,9 @@ bind('tText', 'onclick', () => copy(asText(), '일정 텍스트 복사함'));
 bind('tAI', 'onclick', () => copy(asPrompt(), 'AI 프롬프트 복사함 — GPT 등에 붙여넣기'));
 bind('tSaveDev', 'onclick', saveDev);
 bind('tSaveSheet', 'onclick', saveSheet);
-bind('tNew', 'onclick', () => { if (draft().stops.length) saveDev(); T.draft = newDraft(); drawTrip(); msg('새 여행 (이전 여행은 기기에 저장해 둠)'); });
+bind('tNew', 'onclick', () => {
+  const d = draft(), keep = d.stops.length && !d.gone;   // 지운 여행에서 온 초안은 다시 저장 안 함
+  if (keep) saveDev();
+  T.draft = newDraft(); saveDraft(); drawTrip(); msg(keep ? '새 여행 (이전 여행은 기기에 저장해 둠)' : '새 여행');
+});
 saveDraft();

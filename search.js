@@ -7,7 +7,10 @@ const KEYS = { q: 'ㅂ', w: 'ㅈ', e: 'ㄷ', r: 'ㄱ', t: 'ㅅ', y: 'ㅛ', u: '�
 // 같은 음식 다른 이름 (한 줄 = 한 묶음). 앞으로 쓰면서 추가
 const SAME = ['돈가스 돈까스 돈카츠 톤카츠 카츠', '짜장 자장', '주꾸미 쭈꾸미', '순대국 순댓국', '초밥 스시', '파스타 스파게티', '카레 커리',
   '햄버거 버거', '중식 중국집 중화요리', '떡볶이 떡볶기 떡뽁이', '육개장 육계장', '찌개 찌게', '설렁탕 설농탕', '모밀 메밀 소바', '쌀국수 퍼 포',
-  '고기구이 고깃집 구이', '닭갈비 닭갈비', '오뎅 어묵', '곱창 막창 대창', '일식 일본식', '양식 레스토랑', '디저트 케이크 베이커리 빵'];
+  '고기구이 고깃집 구이', '닭갈비 닭갈비', '오뎅 어묵', '곱창 막창 대창', '일식 일본식', '양식 레스토랑', '디저트 케이크 베이커리 빵',
+  // 영어로 쳐도 (자판 실수가 아니라 진짜 영어 단어)
+  '초밥 스시 sushi', '라멘 ramen', '피자 pizza', '파스타 pasta', '햄버거 burger', '카레 curry', '카페 커피 cafe coffee', '우동 udon', '소바 soba',
+  '스테이크 steak', '타코 taco', '베이글 bagel', '빵 bakery bread', '오마카세 omakase', '돈가스 tonkatsu', '바베큐 바비큐 bbq', '쌀국수 pho'];
 
 function jamo(s) {
   let o = '';
@@ -44,15 +47,17 @@ function near(q, h) {
 function search(rows, text, cols) {
   const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return { rows, fuzzy: [] };
-  rows.forEach(r => { if (r._h === undefined) r._h = jamo(cols.map(k => r[k] || '').join(' ')); });
-  const fuzzy = [];
+  rows.forEach(r => { if (r._h === undefined) { r._h = jamo(cols.map(k => r[k] || '').join(' ')); r._n = jamo((r[cols[0]] || '') + ' ' + (r[cols[1]] || '')); } });
+  const fuzzy = [], nameTests = [];
   const tests = words.map(w => {
     const fs = forms(w);
+    nameTests.push(r => fs.some(f => r._n.includes(f)));
     const exact = r => fs.some(f => r._h.includes(f));
     if (rows.some(exact)) return exact;
     fuzzy.push(w);
     return r => fs.some(f => near(f, r._h));
   });
-  return { rows: rows.filter(r => tests.every(t => t(r))), fuzzy };
+  const out = rows.filter(r => tests.every(t => t(r)));
+  return { rows: out, fuzzy, nameHit: new Set(out.filter(r => nameTests.every(t => t(r)))) };   // 이름(·지점)에 다 들어간 줄 → 위로
 }
 
