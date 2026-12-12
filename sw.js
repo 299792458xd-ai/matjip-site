@@ -1,6 +1,7 @@
 'use strict';
 /* 오프라인용: 사이트 파일만 저장 (데이터 요청은 안 건드림). 인터넷 되면 늘 새 파일 → 옛 파일이 남는 문제 없음 */
-const C = 'matjip-v15', FILES = ['./', 'index.html', 'style.css?v=15', 'search.js?v=15', 'app.js?v=15', 'taste.js?v=15', 'trip.js?v=15'];
+const C = 'matjip-v100', V = '?v=100';
+const FILES = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'app.css' + V, 'theme.js' + V, 'icons.js' + V, 'core.js' + V, 'search.js' + V, 'mine.js' + V, 'list.js' + V, 'trip.js' + V, 'app.js' + V];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

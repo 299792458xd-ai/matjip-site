@@ -1,0 +1,295 @@
+'use strict';
+/* 맛집 사이트 v1.0 — 공통 (연결·데이터·화면 조각·시트)
+   데이터는 이 파일에 없음. 맛집사이트.gs 웹 앱에서 열쇠로 받음.
+   오프라인 저장(IndexedDB)은 '이 기기에 저장'을 켠 기기에서만, 열쇠가 막히거나 [지우기] 하면 같이 지움 */
+
+const VER = '1.0.0';   // 사이트 파일 버전
+const SKEY = 'matjip.conn', PKEY = 'matjip.pending';
+const URL_OK = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]{20,}\/exec$/;
+const KEY_OK = /^[A-Za-z0-9_-]{43}$/;
+const $ = id => document.getElementById(id);
+const S = { conn: null, role: 'r', app: '', data: {}, src: {}, here: null, view: 'list', req: 0 };
+const TAB_NAME = { db: '식당', yt: '유튜브', etc: '유튜브_기타' };
+
+/* ───── 저장소 ───── */
+function store(kind) { try { return kind === 'local' ? localStorage : sessionStorage; } catch (e) { return null; } }
+function lsJ(k, d) { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch (e) { return d; } }
+function lsW(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
+function loadConn() {
+  for (const k of ['session', 'local']) {
+    try { const v = JSON.parse(store(k)?.getItem(SKEY) || 'null'); if (v && URL_OK.test(v.url) && KEY_OK.test(v.key)) return v; } catch (e) { }
+  }
+  return null;
+}
+function forgetConn() { for (const k of ['session', 'local']) try { store(k)?.removeItem(SKEY); } catch (e) { } }
+function saveConn(c, keep) { forgetConn(); try { store(keep ? 'local' : 'session')?.setItem(SKEY, JSON.stringify(c)); } catch (e) { } }
+// 만든 열쇠는 연결 성공 전까지 이 기기에 잠깐 보관 (지문 등록하러 다녀오는 사이 새로고침돼도 안 날아가게)
+function getPending() { try { const v = JSON.parse(store('local')?.getItem(PKEY) || 'null'); return v && KEY_OK.test(v.key) ? v : null; } catch (e) { return null; } }
+function setPending(v) { try { v ? store('local')?.setItem(PKEY, JSON.stringify(v)) : store('local')?.removeItem(PKEY); } catch (e) { } }
+
+/* ───── 오프라인 저장본 (IndexedDB) — 연결을 이 기기에 저장한 경우만 ───── */
+function offOn() { try { return localStorage.getItem('matjip.offline') !== '0' && !!localStorage.getItem(SKEY); } catch (e) { return false; } }
+function idb() {
+  return new Promise((ok, no) => {
+    try { const r = indexedDB.open('matjip', 1); r.onupgradeneeded = () => r.result.createObjectStore('tabs'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }
+    catch (e) { no(e); }
+  });
+}
+async function offGet(tab) {
+  if (!offOn()) return null;
+  try {
+    const db = await idb();
+    return await new Promise(ok => { const q = db.transaction('tabs').objectStore('tabs').get(tab); q.onsuccess = () => ok(q.result && q.result.url === S.conn?.url ? q.result : null); q.onerror = () => ok(null); });
+  } catch (e) { return null; }
+}
+async function offPut(tab, got) {
+  if (!offOn()) return offClear();
+  try { (await idb()).transaction('tabs', 'readwrite').objectStore('tabs').put({ raw: got.raw, ver: got.ver, at: Date.now(), url: S.conn.url }, tab); } catch (e) { }
+}
+async function offClear() { try { (await idb()).transaction('tabs', 'readwrite').objectStore('tabs').clear(); } catch (e) { } }
+const when = ms => { const d = new Date(ms); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+
+function newKey() {
+  const b = crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+async function fingerprint(key) {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)));
+  return btoa(String.fromCharCode(...h));
+}
+
+/** 웹 앱에 요청 (열쇠는 본문으로만) */
+async function api(conn, body) {
+  const res = await fetch(conn.url, {
+    method: 'POST', body: JSON.stringify(Object.assign({ key: conn.key }, body)),
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'follow',
+    signal: AbortSignal.timeout ? AbortSignal.timeout(45000) : undefined
+  }).catch(e => { throw new Error(e.name === 'TimeoutError' ? 'timeout' : 'net'); });
+  if (!res.ok) throw new Error('http');
+  const j = await res.json();
+  if (!j.ok) throw new Error(j.error || 'server');
+  if (j.role) S.role = j.role;
+  if (j.app) S.app = j.app;
+  return j;
+}
+async function fetchRaw(conn, want, fresh) { const j = await api(conn, { want, fresh: !!fresh }); return { raw: j.rows, ver: j.ver || 0 }; }
+function parseRows({ cols, data }) {
+  const seen = new Map(), out = [];
+  data.forEach(a => {
+    const r = {};
+    cols.forEach((c, i) => { r[c] = a[i] == null ? '' : String(a[i]); });
+    // 우리DB 칸 'KR-중구-035?' = 이름만 비슷한 후보(지점 미확인). 나라가 다른 후보는 버림
+    if (/\?$/.test(r.우리DB || '') && r.나라) {
+      const pre = { 한국: 'KR-', 일본: 'JP-' }[r.나라];
+      r.우리DB = String(r.우리DB).split(/[\s,]+/).filter(x => x && (pre ? x.startsWith(pre) : !/^(KR|JP)-/.test(x))).join(' ');
+    }
+    // 같은 키(같은 매장)가 두 번 있으면 하나로: 영상 합치고 언급수는 큰 값
+    const k = r.키 && r.키 + '|' + (r.주소 || '');
+    if (k && seen.has(k)) {
+      const p = seen.get(k);
+      p.영상링크 = [...new Set((p.영상링크 + ' ' + r.영상링크).split(/\s+/).filter(Boolean))].join(' ');
+      p.언급수 = String(Math.max(+p.언급수 || 0, +r.언급수 || 0));
+      return;
+    }
+    if (k) seen.set(k, r);
+    out.push(r);
+  });
+  return out;
+}
+function msgOf(e) {
+  return { key: '열쇠가 등록 안 됐거나 지워졌어요 (스크립트 속성 KEY_… 확인)', request: '잘못된 요청 — 웹 앱이 예전 버전이면 새 버전 배포',
+    schema: '시트 칸 이름이 바뀌었어요 — Apps Script 실행 기록 확인', server: '시트 읽기 실패', timeout: '45초 동안 응답 없음 — 다시 시도',
+    http: '웹 앱 응답 오류 — 배포 설정 확인', quota: '오늘 카카오 호출 한도를 다 썼어요', readonly: '가족 열쇠는 시트에 못 써요' }[e.message] || '연결 실패 — 인터넷 확인';
+}
+
+/* ───── 화면 조각 ───── */
+/** h('div', 'class', [자식…], {속성}) — 글자는 textContent로만 (시트 값이 HTML로 안 읽히게) */
+function h(tag, cls, kids, attr) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (attr) for (const [k, v] of Object.entries(attr)) { if (v == null || v === false) continue; if (k === 'on') Object.entries(v).forEach(([ev, f]) => e.addEventListener(ev, f)); else e.setAttribute(k, v === true ? '' : v); }
+  add(e, kids);
+  return e;
+}
+function add(e, kids) {
+  if (kids == null || kids === false) return e;
+  (Array.isArray(kids) ? kids : [kids]).forEach(k => { if (k == null || k === false || k === '') return; e.append(k instanceof Node ? k : document.createTextNode(String(k))); });
+  return e;
+}
+/** 아이콘: 크기·색은 cls (text-[20px] text-toss-blue …). 그림은 icons.js의 고정 SVG만 씀 */
+function ic(name, cls) {
+  const s = document.createElement('span');
+  s.className = 'ico ' + (cls || '');
+  s.setAttribute('aria-hidden', 'true');
+  s.innerHTML = ICONS[name] || ICONS['f:' + name] || ICONS.restaurant;   // ICONS = 이 사이트 파일에 든 고정 SVG (외부 값 아님)
+  return s;
+}
+const btn = (cls, kids, on, attr) => h('button', cls, kids, Object.assign({ type: 'button', on: on ? { click: on } : null }, attr));
+
+function safe(u) { try { const x = new URL(String(u).trim()); return x.protocol === 'https:' ? x.href : ''; } catch (e) { return ''; } }
+const join = (...a) => a.filter(Boolean).join(' · ');
+const cut = (s, n) => (s && s.length > n ? s.slice(0, n) + '…' : s || '');
+const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);   // 한국 날짜
+const dotDate = d => String(d || '').replace(/-/g, '.');
+const mdDot = d => { const m = String(d || '').match(/^\d{4}-(\d{2})-(\d{2})/); return m ? `${m[1]}.${m[2]}` : ''; };
+const won = n => Number(n).toLocaleString('ko-KR');
+const fullName = r => r.이름 ? r.이름 + (r.지점 && r.지점 !== '단일' ? ' ' + r.지점 : '') : r.식당 || '';
+const isDb = r => !!r.식당ID;
+const keyOf = r => r.식당ID || r.키 || (r.식당 + '|' + (r.주소 || ''));
+
+/** 두 좌표 사이 직선거리(km) */
+function geoKm(p, q) {
+  const R = Math.PI / 180, x = Math.sin((q[0] - p[0]) * R / 2) ** 2 + Math.cos(p[0] * R) * Math.cos(q[0] * R) * Math.sin((q[1] - p[1]) * R / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(x));
+}
+const coordOf = r => { const a = parseFloat(r.위도), b = parseFloat(r.경도); return isNaN(a) || isNaN(b) ? null : [a, b]; };
+function km(r) { const c = coordOf(r); return !S.here || !c ? null : geoKm(S.here, c); }
+const kText = d => d == null ? '' : d < 1 ? Math.round(d * 1000) + 'm' : (d < 10 ? d.toFixed(1) : Math.round(d)) + 'km';
+
+/* ───── 가게 정보 읽기 (카드·상세·검색이 같이 씀) ───── */
+const CULT_MAT = { 한식: 'rice_bowl', 일식: 'ramen_dining', 양식: 'dinner_dining' };   // Stitch: 이 셋은 Material, 나머지는 음식 SVG
+const tagsOf = r => String(r.메뉴태그 || '').split(',').map(x => x.trim()).filter(Boolean);
+const cultOf = r => r.음식문화 || (/카페|디저트|베이커리|빵/.test(r.업종 || r.구분 || '') ? '기타·퓨전' : '');
+function cafeOf(r) { const s = (r.업종 || '') + ' ' + (r.구분 || ''); return /베이커리|빵/.test(s) ? '베이커리' : /카페|커피|디저트/.test(s) ? '카페' : ''; }
+/** 카드 왼쪽 큰 아이콘: 메뉴태그 그림 → 카페 → 음식문화 */
+function foodIcon(r) {
+  const t = tagsOf(r).find(x => ICONS['f:' + x]); if (t) return 'f:' + t;
+  const c = cafeOf(r); if (c) return 'f:' + c;
+  const k = cultOf(r); return CULT_MAT[k] || (ICONS['f:' + k] ? 'f:' + k : 'restaurant');
+}
+/** 메뉴 줄 이름표: [그림, 글자] */
+function menuLabel(r) {
+  const t = tagsOf(r).find(x => ICONS['f:' + x]) || tagsOf(r)[0];
+  if (t) return [ICONS['f:' + t] ? 'f:' + t : 'f:' + (cultOf(r) || '식당'), t];
+  const c = cafeOf(r); if (c) return ['f:' + c, c];
+  const k = cultOf(r); return [ICONS['f:' + k] ? 'f:' + k : 'restaurant', k || '메뉴'];
+}
+/** 주차 상태: shop(가게 주차 · 초록) / near(가게 불가 + 근처 있음 · 빨강) / no(불가 · 빨강) / unk(조사 필요 · 회색) */
+function parkOf(r) {
+  if (!isDb(r)) return { k: 'unk', t: '주차 조사 필요' };
+  const memo = r.식당주차_메모 || '', n = (memo.match(/(\d{1,3})\s*대/) || [])[1];
+  if (r.식당주차 === '가능') return { k: 'shop', t: r.주차대수 ? `가게 주차 ${r.주차대수}대` : n && !/근처|건너|맞은편|공영/.test(memo.split(n)[0].slice(-12)) ? `가게 주차 ${n}대` : /발렛/.test(memo) ? '가게 주차 · 발렛' : '가게 주차 가능' };
+  if (r.식당주차 === '불가') return r.근처주차 === '가능' ? { k: 'near', t: '주차 불가 · 인근 공영' } : { k: 'no', t: '주차 불가' };
+  if (r.근처주차 === '가능') return { k: 'near', t: '가게 주차 모름 · 인근 공영' };
+  return { k: 'unk', t: '주차 조사 필요' };
+}
+const PARK_BOX = { shop: 'bg-toss-green-soft text-toss-green', near: 'bg-toss-red-soft text-toss-red', no: 'bg-toss-red-soft text-toss-red', unk: 'bg-toss-fill text-toss-muted' };
+const PARK_TXT = { shop: 'font-semibold text-toss-green', near: 'font-medium text-toss-red', no: 'font-medium text-toss-red', unk: 'font-medium text-toss-muted' };
+/** 외부 평점 한 줄: 카카오(일본은 타베로그) · 구글 · 레빗 */
+function rateLine(r) {
+  const main = r.나라 === '일본' ? '타베로그' : '카카오';
+  return join(r.주평점 && `${main} ${r.주평점}`, r.구글평점 && `구글 ${r.구글평점}`, r.레빗점수 && `레빗 ${r.레빗점수}`);
+}
+/** 유튜브 평가 '강추 2 · 좋음 1' → 유튜버 몇 명이 뭐라 했나 */
+function ytWord(r) {
+  const m = [...String(r.평가 || '').matchAll(/(\S+?)\s*(\d+)/g)];
+  const ch = new Set(String(r.채널 || '').split(',').map(x => x.trim()).filter(Boolean)).size;
+  const best = m.find(x => x[1] === '강추');
+  if (best) return `유튜버 ${best[2]}명 강추`;
+  if (m.length) return `유튜버 ${m[0][2]}명 ${m[0][1]}`;
+  return ch ? `유튜버 ${ch}명 소개` : '유튜브 소개';
+}
+const areaOf = r => isDb(r) ? (r.나라 === '일본' ? join(r.시군, r.동네) : [r.시군 && !/구$/.test(r.시군) && r.권역 !== '서울' ? r.시군 : r.시군, r.동네].filter(Boolean).join(' ')) : String(r.주소 || '').split(/\s+/).slice(1, 3).join(' ') || r.권역 || '';
+const priceOf = r => { const p = String(r.가격1인 || '').replace(/[^\d]/g, ''); return p ? `1인 ${won(p)}원` : ''; };
+function menuText(r) {
+  if (r.대표메뉴) return r.대표메뉴;
+  const it = String(r.메뉴 || '').split(/\s*[,;|\n]\s*/).filter(Boolean);
+  return it.length ? it.slice(0, 3).join(', ') + (it.length > 3 ? ` 외 ${it.length - 3}` : '') : '';
+}
+
+/* ───── 지도 앱 ───── */
+const MAPS = { naver: '네이버', kakao: '카카오', google: '구글' };
+function mapPref() { try { const v = localStorage.getItem('matjip.map') || ''; return MAPS[v] ? v : 'naver'; } catch (e) { return 'naver'; } }
+const mobile = () => /iPhone|iPad|Android/.test(navigator.userAgent);
+function naverId(v) {
+  const raw = String(v || '').trim();
+  if (/^\d{5,}$/.test(raw)) return raw;
+  try { const u = new URL(raw); if (!/(^|\.)naver\.com$/.test(u.hostname)) return ''; const m = u.pathname.match(/\/(\d{5,})(\/|$)/); return m ? m[1] : ''; } catch (e) { return ''; }
+}
+/** 가게 페이지: 시트에 링크가 있으면 그 가게, 없으면 이름+동네 검색 */
+function placeUrl(kind, r) {
+  const q = encodeURIComponent((fullName(r) + ' ' + (r.동네 || r.시군 || String(r.주소 || '').split(' ').slice(0, 2).join(' '))).trim());
+  if (kind === 'naver') { const id = naverId(r.네이버지도); return id ? 'https://map.naver.com/p/entry/place/' + id : 'https://map.naver.com/p/search/' + q; }
+  if (kind === 'kakao') return safe(r.카카오맵) || 'https://map.kakao.com/?q=' + q;
+  return safe(r.구글맵) || 'https://www.google.com/maps/search/?api=1&query=' + q;
+}
+/** 길찾기 (기본 지도 앱). p = { name, y, x, addr } */
+function routeUrl(p, mode, kind) {
+  kind = kind || mapPref(); mode = mode || 'car';
+  const ok = isFinite(p.x) && isFinite(p.y) && p.x && p.y, nm = String(p.name || '').replace(/[,/]/g, ' ');
+  if (kind === 'kakao') return ok ? `https://map.kakao.com/link/to/${encodeURIComponent(nm)},${(+p.y).toFixed(6)},${(+p.x).toFixed(6)}` : 'https://map.kakao.com/?q=' + encodeURIComponent(nm + ' ' + (p.addr || ''));
+  if (kind === 'google') return ok ? `https://www.google.com/maps/dir/?api=1&destination=${(+p.y).toFixed(6)},${(+p.x).toFixed(6)}&travelmode=${{ car: 'driving', walk: 'walking', transit: 'transit' }[mode] || 'driving'}` : 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(nm + ' ' + (p.addr || ''));
+  if (mobile() && ok) return `nmap://route/${{ car: 'car', walk: 'walk', transit: 'public' }[mode] || 'car'}?` + new URLSearchParams({ dlat: p.y, dlng: p.x, dname: p.name, appname: location.hostname });
+  return 'https://map.naver.com/p/search/' + encodeURIComponent(nm + ' ' + (p.addr || ''));
+}
+const ptOf = r => ({ name: fullName(r), y: parseFloat(r.위도), x: parseFloat(r.경도), addr: r.주소 || '' });
+function openUrl(u) { if (!u) return; if (/^nmap:/.test(u)) { location.href = u; return; } const w = window.open(u, '_blank', 'noopener,noreferrer'); if (w) w.opener = null; }
+
+/* ───── 뒤로 가기 (폰 뒤로 버튼) ─────
+   시트·상세·검색을 열 때마다 기록을 한 칸 쌓고, 뒤로 가면 위에서부터 닫음 */
+const H = { stack: [], pend: 0, spare: false };
+function pushLayer(layer) {
+  if (H.spare) { H.spare = false; history.replaceState({ d: H.stack.length + 1 }, ''); }   // 방금 닫은 시트 자리를 이어 씀
+  else history.pushState({ d: H.stack.length + 1 }, '');
+  H.stack.push(layer);
+}
+function dropLayer(layer, how) {
+  const i = H.stack.lastIndexOf(layer); if (i < 0) return;
+  H.stack.splice(i, 1);
+  if (how === 'pop') return;
+  if (how === 'reuse') { H.spare = true; setTimeout(() => { if (H.spare) { H.spare = false; H.pend++; history.back(); } }, 0); return; }
+  H.pend++; history.back();
+}
+addEventListener('popstate', e => {
+  if (H.pend) { H.pend--; return; }
+  const d = (e.state && e.state.d) || 0;
+  while (H.stack.length > d) { const l = H.stack.pop(); l.close('pop'); }
+});
+
+/* ───── 바텀시트 · 알림 ───── */
+let SHEET = null;
+/** Stitch 시트: 손잡이 + (작은 파란 글씨) + 제목 + 닫기 */
+function sheet(title, label, body, opt) {
+  opt = opt || {};
+  let layer = null;
+  if (SHEET) { layer = SHEET.layer; SHEET.back.remove(); SHEET.box.remove(); }   // 시트 → 시트: 기록 칸은 그대로
+  const back = h('div', 'fixed inset-0 bg-toss-scrim/40 z-30 max-w-md mx-auto', null, { on: { click: () => closeSheet() } });
+  const box = h('section', 'sheet-in fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-toss-card rounded-t-3xl p-5 pb-7 z-40 flex flex-col gap-3.5 shadow-2xl max-h-[85vh] overflow-y-auto', [
+    h('div', 'w-10 h-1 rounded-full bg-toss-line mx-auto shrink-0'),
+    h('div', 'flex items-center justify-between gap-2', [
+      h('div', 'min-w-0', [label ? h('span', 'text-[12px] font-bold text-toss-bluet', label) : null, h('h2', 'text-[18px] font-bold text-toss-ink break-keep', title)]),
+      btn('text-[13px] font-bold text-toss-muted shrink-0', '닫기', () => closeSheet())
+    ])
+  ].concat(body), { role: 'dialog', 'aria-modal': 'true', 'aria-label': typeof title === 'string' ? title : title.textContent });
+  document.body.append(back, box);
+  if (!layer) { layer = { close: how => closeSheet(how) }; pushLayer(layer); }
+  SHEET = { back, box, layer, onClose: opt.onClose };
+  return box;
+}
+/** how: 'pop'(뒤로 버튼으로 닫힘) · 'reuse'(바로 다른 화면·시트를 열 때) · 비움(그냥 닫기) */
+function closeSheet(how) {
+  if (!SHEET) return;
+  const s = SHEET; SHEET = null; s.back.remove(); s.box.remove();
+  dropLayer(s.layer, how);
+  if (s.onClose) s.onClose();
+}
+let toastT = 0;
+function toast(t) {
+  let e = $('toast');
+  if (!e) { e = h('div', 'fixed left-1/2 -translate-x-1/2 bottom-24 z-50 max-w-[90%] px-4 py-2.5 rounded-2xl bg-toss-sel text-toss-sel-ink text-[13px] font-semibold shadow-lg text-center break-keep', null, { id: 'toast', role: 'status' }); document.body.append(e); }
+  e.textContent = t; e.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { e.hidden = true; }, 2600);
+}
+function copy(t, ok) { (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast(ok || '복사했어요'), () => toast('복사 실패 — 길게 눌러 직접 복사')); }
+
+/* 선택 칩 공통 모양 (Stitch: 선택 = 인디고 틴트 + 테두리) */
+const PICK_ON = 'bg-toss-act text-toss-act-ink border border-toss-act-line font-bold';
+const PICK_OFF = 'bg-toss-fill text-toss-body border border-transparent font-semibold';
+/** 세그먼트(2~3칸) — 고른 칸은 흰 카드 */
+function seg(items, cur, onPick, cls) {
+  return h('div', 'grid gap-1 p-1 rounded-2xl bg-toss-fill ' + (cls || `grid-cols-${items.length}`), items.map(([v, label, icon]) => {
+    const on = v === cur;
+    return btn('min-h-10 rounded-xl text-[14px] inline-flex items-center justify-center gap-1.5 ' + (on ? 'bg-toss-card text-toss-ink font-bold shadow-sm' : 'text-toss-muted font-semibold'),
+      [icon ? ic(icon, 'text-[17px] ' + (on ? 'text-toss-bluet' : '')) : null, h('span', '', label)], () => onPick(v), { 'aria-pressed': String(on) });
+  }));
+}

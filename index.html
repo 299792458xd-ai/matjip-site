@@ -3,150 +3,41 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="light dark">
-<title>맛집</title>
-<link rel="stylesheet" href="style.css?v=15">
+<meta name="theme-color" content="#F2F4F6">
+<title>발자국 맛집 지도</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="app.css?v=100">
+<script src="theme.js?v=100"></script>
 </head>
-<body>
-<header>
-  <nav id="tabs">
-    <button data-tab="db" class="on">우리DB</button>
-    <button data-tab="yt">유튜브</button>
-    <button data-tab="etc">기타</button>
-    <button data-tab="trip">여행 <span id="pickCount"></span></button>
-  </nav>
-  <button id="btnSet" class="ghost" title="설정">⚙︎</button>
-</header>
-
-<section id="setup" hidden>
-  <div id="famBox" class="fam" hidden>
-    <h2>가족용 연결</h2>
-    <ol>
-      <li>아래 <b>[열쇠 만들기]</b>를 눌러요</li>
-      <li><b>[지문 보내기]</b>로 지문을 카톡 등으로 보내요 (지문은 남이 봐도 못 써요)</li>
-      <li>"등록했어" 답장이 오면 <b>[연결]</b>을 눌러요</li>
-    </ol>
-  </div>
-  <h2>연결</h2>
-  <label>웹 앱 주소<input id="inUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec"></label>
-  <label>열쇠<input id="inKey" type="password" autocomplete="off" spellcheck="false" placeholder="새 기기면 아래 [열쇠 만들기]"></label>
-  <div class="row"><button id="btnNewKey" class="ghost">열쇠 만들기</button></div>
-  <div id="fp" class="fp" hidden>
-    <p class="note ownerOnly">이 지문을 Apps Script → 프로젝트 설정 → 스크립트 속성에 <b>KEY_기기이름</b> 으로 추가 (지문은 열쇠가 아니라서 남이 봐도 못 씀)</p>
-    <p class="note famOnly">이 지문을 <b>[지문 보내기]</b>로 보내 주세요. 등록됐다는 답장이 오면 아래 <b>[연결]</b></p>
-    <code id="fpVal"></code>
-    <div class="row"><button id="btnShareFp">지문 보내기</button><button id="btnCopyFp" class="ghost">지문 복사</button><button id="btnCopyKey" class="ghost">열쇠 복사 (암호 관리자·메모에 보관)</button></div>
-  </div>
-  <label class="chk"><input id="inKeep" type="checkbox"> 이 기기에 저장 (내 기기에서만)</label>
-  <p class="note ownerOnly">저장 안 하면 탭 닫을 때 지워져서 다음에 열쇠를 다시 넣어야 함(새 열쇠 말고 같은 열쇠 — 암호 관리자에 넣어 두면 편함). 저장하면 같은 깃헙 계정의 다른 사이트(Atlas 등)와 저장 공간을 같이 씀.</p>
-  <div class="row">
-    <button id="btnGo">연결</button>
-    <button id="btnForget" class="ghost">이 기기에서 지우기</button>
-  </div>
-  <p id="setMsg" class="note"></p>
-  <p id="verLine" class="note"></p>
-  <div id="dataBox" hidden>
-    <h2>데이터</h2>
-    <p class="note">시트가 바뀌면 열 때 알아서 새로 받음. 바로 다시 받고 싶으면 아래 버튼</p>
-    <button id="btnReload">지금 탭 새로 받기</button>
-    <label class="chk"><input id="inOffline" type="checkbox" checked> 오프라인에서도 보기 (연결을 이 기기에 저장한 경우만)</label>
-    <p class="note">받은 목록을 이 기기에 넣어 두고, 시트가 바뀌었을 때만 새로 받음. 열쇠가 막히거나 [이 기기에서 지우기] 하면 같이 지워짐</p>
-    <button id="btnOffClear" class="ghost">오프라인 저장본 지우기</button>
-    <h2>보기</h2>
-    <label class="fld">내 지도 앱<select id="inMap"><option value="">지도 버튼 다 보기</option><option value="naver">네이버</option><option value="kakao">카카오</option><option value="google">구글</option></select></label>
-    <p class="note">고르면 카드마다 그 앱 큰 버튼 하나만, 나머지는 아래 작은 글자로</p>
-    <div id="invBox" hidden>
-      <h2>가족 초대</h2>
-      <p class="note">가족한테 보낼 링크 — 웹 앱 주소가 미리 채워져서 [열쇠 만들기] → [지문 보내기]만 하면 돼. 가족이 보낸 지문을 스크립트 속성에 <b>KEY_이름</b>(읽기)으로 등록</p>
-      <button id="btnInvite" class="ghost">초대 링크 복사</button>
+<body class="bg-toss-bg text-toss-ink font-sans antialiased">
+<div class="min-h-screen max-w-md mx-auto bg-toss-bg pb-28">
+  <section id="vList" hidden>
+    <div class="flex flex-col gap-3">
+      <header id="lHead"></header>
+      <main id="lList" class="px-4 flex flex-col gap-3"></main>
     </div>
-    <div id="whoBox" hidden>
-      <h2>접속 기록</h2>
-      <p class="note">기기 이름과 마지막 접속만 (쓰기 열쇠에서만 보임)</p>
-      <div id="whoList"></div>
-      <button id="btnWho" class="ghost">새로 보기</button>
-    </div>
-  </div>
-</section>
-
-<section id="main" hidden>
-  <div class="row nowrap">
-    <input id="q" type="search" placeholder="가게·동네·메뉴 검색" autocomplete="off">
-    <button id="btnLoc" class="loc" aria-pressed="false">📍 내 위치</button>
-  </div>
-  <div class="row quick">
-    <select id="qFood" aria-label="음식 종류"></select>
-    <button id="qPark" class="chip" aria-pressed="false">주차 통과</button>
-    <button id="qCheck" class="chip" aria-pressed="false">간 곳 체크</button>
-    <button id="btnCond" class="chip" aria-expanded="false">조건 <span id="condN"></span> ▾</button>
-  </div>
-  <div id="cond" hidden>
-    <div id="selects"></div>
-    <div class="row">
-      <select id="rad" hidden aria-label="거리">
-        <option value="0">거리 전체</option><option value="1">1km 안</option><option value="3">3km 안</option>
-        <option value="5">5km 안</option><option value="10">10km 안</option><option value="20">20km 안</option><option value="50">50km 안</option>
-      </select>
-      <button id="btnReset">필터 초기화</button>
-    </div>
-  </div>
-  <div class="resrow"><span id="count"></span><select id="sort" class="plain" aria-label="정렬"></select></div>
-  <p class="note legend"><b>테두리만 있는</b> 지도 버튼은 매장이 아니라 <b>검색 결과</b>로 열려요</p>
-  <p id="dropNote" class="note" hidden></p>
-  <div id="list"></div>
-  <button id="more" hidden>더 보기</button>
-  <div id="nearYt" hidden></div>
-</section>
-
-<section id="trip" hidden>
-  <h2>장소 찾기</h2>
-  <div class="row nowrap">
-    <input id="tQ" type="search" placeholder="DB에 없는 곳 검색 (예: 속초 중앙시장)" autocomplete="off" maxlength="40">
-    <button id="tFind">검색</button>
-  </div>
-  <div id="tFound"></div>
-
-  <h2>여행</h2>
-  <div class="tripHead">
-    <label class="fld">여행 이름<input id="tName" placeholder="예: 속초 당일" maxlength="40"></label>
-    <div class="row">
-      <label class="fld">여행 날짜<input id="tDate" type="date"></label>
-      <label class="fld">출발 시각<input id="tTime" type="time" value="09:00"></label>
-    </div>
-    <label class="fld">출발지<select id="tStart"><option value="first">첫 장소에서 시작</option><option value="here">내 위치에서 출발</option></select></label>
-    <div class="row">
-      <label class="fld">경로<select id="tPri"><option value="RECOMMEND">추천</option><option value="TIME">빠른 길</option><option value="DISTANCE">짧은 길</option></select></label>
-      <label class="chk"><input id="tNoToll" type="checkbox"> 유료도로 피하기</label>
-    </div>
-  </div>
-  <p class="note" id="tMsg">카드의 [여행] 버튼이나 위 검색으로 장소를 넣어.</p>
-  <button id="tEdit" class="fold" hidden></button>
-  <ol id="tStops"></ol>
-  <div class="row">
-    <button id="tOrder">순서 자동 정하기</button>
-    <button id="tCalc" class="primary">시간 계산</button>
-  </div>
-  <div id="tResult"></div>
-  <div class="row">
-    <button id="tText">텍스트 복사</button>
-    <button id="tAI">AI 프롬프트 복사</button>
-  </div>
-  <div class="row">
-    <button id="tSaveDev">이 기기에 저장</button>
-    <button id="tSaveSheet" hidden>시트에 저장</button>
-    <button id="tNew">새 여행</button>
-  </div>
-  <p class="note" id="tConn"></p>
-  <h2>저장한 여행</h2>
-  <div id="tList"></div>
-</section>
-
-<script src="search.js?v=15"></script>
-<script src="app.js?v=15"></script>
-<script src="taste.js?v=15"></script>
-<script src="trip.js?v=15"></script>
+  </section>
+  <section id="vSearch" class="flex flex-col gap-3 pb-10" hidden></section>
+  <section id="vDetail" class="pb-6" hidden></section>
+  <section id="vTrip" hidden></section>
+  <section id="vSetup" hidden></section>
+</div>
+<nav id="nav" aria-label="하단 탭" class="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-toss-card/85 backdrop-blur-xl border-t border-toss-line/80 rounded-t-3xl px-6 py-2.5 grid grid-cols-2 gap-4 z-20" hidden>
+  <button type="button" data-tab="list" class="flex flex-col items-center justify-center gap-1 text-toss-ink"><span class="ico text-[24px]"></span><span class="lab text-[12px] font-bold">맛집</span></button>
+  <button type="button" data-tab="trip" class="relative flex flex-col items-center justify-center gap-1 text-toss-muted"><span class="ico text-[24px]"></span><span class="lab text-[12px] font-medium">여행</span><span id="tabTripN" class="absolute top-0 left-1/2 ml-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-toss-blue text-white text-[11px] font-bold leading-[18px] text-center tabular-nums empty:hidden"></span></button>
+</nav>
+<script src="icons.js?v=100"></script>
+<script src="core.js?v=100"></script>
+<script src="search.js?v=100"></script>
+<script src="mine.js?v=100"></script>
+<script src="list.js?v=100"></script>
+<script src="trip.js?v=100"></script>
+<script src="app.js?v=100"></script>
 </body>
 </html>
