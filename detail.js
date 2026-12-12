@@ -1,0 +1,324 @@
+'use strict';
+/* 상세 (Stitch 현지_통합: v2_6 국내 · v2_5 해외) */
+
+/** 상세 화면 상태: 담은 메뉴 · 표시 언어 · 고른 요일 · 요청 문장 · 기록 칸 (가게가 바뀌면 처음부터) */
+const DU = { key: '' };
+function duFor(r) {
+  const k = keyOf(r);
+  if (DU.key !== k) Object.assign(DU, { key: k, sel: new Set(), lang: 'bi', day: null, req: new Set(), listOpen: true, f: { date: today(), time: hhmm(), who: '', rate: 0, again: '', menu: '', memo: '' } });
+  return DU;
+}
+const WEEK = '월화수목금토일';   // Stitch 순서 (월~일)
+/** 그 요일(0=월)의 이번 주 날짜 */
+function dateOfDow(i) {
+  const t = new Date(today() + 'T12:00:00+09:00'), cur = (t.getDay() + 6) % 7;
+  return new Date(t.getTime() + ((i - cur + 7) % 7) * 864e5).toISOString().slice(0, 10);
+}
+const hm2 = m => clock(m).replace(/^24:00$/, '24:00');
+/** 요일별 영업: { off, main, note, ranges } */
+function dayHours(r, i) {
+  const raw = String(r.영업시간 || '').split('|')[0], d = WEEK[i];
+  const seg_ = raw.split(';').map(x => x.trim()).find(x => x.startsWith(d + ' '));
+  if (seg_ && /24\s*시간/.test(seg_)) return { off: false, main: '24시간 영업', note: seg_.slice(d.length).replace(/24\s*시간(\s*영업)?/, '').replace(/^[\s,]+/, ''), ranges: [[0, 1440]], last: null };
+  const info = dayInfo({ hours: r.영업시간, closed: r.정기휴무 }, dateOfDow(i));
+  if (!info) return seg_ ? { off: false, main: seg_.slice(d.length).trim(), note: '', ranges: [] } : null;
+  if (info.off) return { off: true, main: '정기 휴무', note: '', ranges: [] };
+  const rs = info.ranges, a = rs[0][0], b = rs[rs.length - 1][1];
+  const note = join(info.breaks.length ? '브레이크타임 ' + info.breaks.map(([x, y]) => `${hm2(x)} – ${hm2(y)}`).join(', ') : '', info.last != null ? `${hm2(info.last)} 라스트오더` : '');
+  return { off: false, main: `${hm2(a)} – ${hm2(b)}`, note, ranges: rs, last: info.last };
+}
+/** 오늘 지금 상태 글자 */
+function nowBadge(dh) {
+  if (!dh || !dh.ranges.length) return dh && dh.off ? '휴무' : '영업';
+  const n = hm(...hhmm().split(':'));
+  if (dh.ranges.some(([a, b]) => n >= a && n < b) || dh.ranges.some(([a, b]) => b > 1440 && n + 1440 < b)) return '영업 중';
+  if (n < dh.ranges[0][0]) return '영업 전';
+  if (dh.ranges.some(([, b], j) => j < dh.ranges.length - 1 && n >= b && n < dh.ranges[j + 1][0])) return '브레이크타임';
+  return '영업 종료';
+}
+const cntText = n => { const x = +String(n || '').replace(/,/g, ''); return !x ? '' : x >= 10000 ? `(${(Math.round(x / 1000) / 10).toString()}만)` : `(${x.toLocaleString('ko-KR')})`; };
+
+function drawDetail() {
+  const r = DETAIL; if (!r) return;
+  const u = duFor(r), k = keyOf(r), vs = visitsOf(k), plans = plansOf(k), mr = myRate(k), p = parkOf(r), on = !!markOf(k), L_ = locOf(r);
+  const nat = nameNative(r), ko = fullName(r), items = menuItems(r), [mi, ml] = menuLabel(r);
+  const sec = (kids, cls) => h('section', 'mx-4 bg-toss-card rounded-3xl p-5 flex flex-col ' + (cls || 'gap-3'), kids);
+  const natFirst = L_ && u.lang === 'nat' && nat;
+
+  /* ── 맨 위 요약 ── */
+  const score = (label, val, cnt, href) => h(href ? 'a' : 'div', 'bg-toss-fill rounded-2xl p-3 flex flex-col gap-1', [h('span', 'text-[11px] font-semibold text-toss-muted', label),
+    h('div', 'flex items-center gap-1 tabular-nums whitespace-nowrap', [ic('star-f', 'text-[16px] text-toss-star shrink-0'), h('span', 'text-[15px] font-bold text-toss-ink', val || '-'), cnt ? h('span', 'text-[11px] text-toss-muted font-medium', cntText(cnt)) : null])],
+    href ? { href, target: '_blank', rel: 'noopener noreferrer' } : null);
+  const kakao = r.주평점 && r.나라 !== '일본' ? r.주평점 : r.카카오평점, kakaoN = r.나라 !== '일본' ? r.주평점_리뷰수 || r.카카오리뷰수 : r.카카오리뷰수;
+  const tabe = r.나라 === '일본' ? r.주평점 || r.타베로그평점 : r.타베로그평점, tabeN = r.나라 === '일본' ? r.주평점_리뷰수 || r.타베로그리뷰수 : r.타베로그리뷰수;
+  const gN = r.구글_리뷰수 || r.구글리뷰수;
+  let scores;
+  if (L_) scores = [score('구글 지도', r.구글평점, gN, safe(r.구글맵)), tabe || r.나라 === '일본' ? score('타베로그', tabe, tabeN, safe(r.타베로그)) : r.레빗점수 ? score('레빗', r.레빗점수, '', safe(r.레빗링크)) : score('유튜브', ytWord(r).replace('유튜버 ', ''), '', null)];
+  else if (isDb(r) || kakao) scores = [score('카카오맵', kakao, kakaoN, safe(r.카카오맵)), score('구글 지도', r.구글평점, gN, safe(r.구글맵))];
+  else scores = [score('유튜브', ytWord(r).replace('유튜버 ', ''), '', null), score('구글 지도', r.구글평점, gN, safe(r.구글맵))];
+  const mineBox = h('div', 'bg-toss-blue-soft rounded-2xl p-3 flex flex-col gap-1', [h('span', 'text-[11px] font-bold text-toss-navy', '내 평점'),
+    h('div', 'flex items-center gap-1 tabular-nums', [ic('pets-f', 'text-[16px] text-toss-navy'), h('span', 'text-[16px] font-bold text-toss-navy', mr ? mr.toFixed(1) : '-'), h('span', 'text-[12px] text-toss-navy font-medium', '/5')])]);
+  const meta = join(L_ ? join(r.나라, areaAbroad(r)).replace(/ · /g, ' ') : (isDb(r) ? [r.권역 !== r.시군 ? r.권역 : '', r.시군, r.동네].filter(Boolean).join(' ') : areaOf(r)), ml !== '메뉴' ? ml : cultOf(r), vs.length ? `방문 ${vs.length}회` : '');
+  const fxT = L_ && fxLine(L_.cur), payT = L_ ? join(r.팁 || L_.tip, r.결제) : '';
+  const top = h('section', 'bg-toss-card rounded-b-3xl px-5 pt-5 pb-6 flex flex-col gap-4', [
+    h('div', 'flex items-start justify-between gap-3', [
+      h('div', 'flex items-start gap-3.5 min-w-0 flex-1', [h('div', 'w-14 h-14 rounded-2xl bg-toss-fill text-toss-ink flex items-center justify-center shrink-0', ic(foodIcon(r), 'text-[30px]')),
+        h('div', 'min-w-0 flex-1', [
+          h('h1', 'text-[23px] font-bold text-toss-ink leading-snug break-keep', natFirst ? nat : ko),
+          nat ? h('p', 'text-[14px] font-semibold text-toss-body mt-0.5 break-keep', natFirst ? ko : nat) : null,
+          h('p', 'text-[13px] text-toss-muted mt-1 tabular-nums break-keep', meta)])]),
+      h('span', `w-10 h-10 rounded-2xl ${PARK_BOX[p.k]} inline-flex items-center justify-center shrink-0`, ic('local_parking', 'text-[22px]'), { title: p.t, role: 'img', 'aria-label': p.t })
+    ]),
+    L_ && nat ? h('div', 'bg-toss-fill rounded-2xl p-1 grid grid-cols-2 gap-1', [['bi', '한국어 · 현지어'], ['nat', '현지어']].map(([v, t]) => {
+      const a = u.lang === v;
+      return btn('min-h-9 px-2.5 rounded-xl text-[13px] inline-flex items-center justify-center gap-1 whitespace-nowrap ' + (a ? 'bg-toss-card text-toss-ink font-bold shadow-sm' : 'text-toss-muted font-semibold'),
+        [v === 'bi' ? ic('translate', 'text-[16px] text-toss-bluet') : null, h('span', '', t)].filter(Boolean), () => { u.lang = v; drawDetail(); }, { 'aria-pressed': String(a) });
+    }), { role: 'group', 'aria-label': '표시 언어' }) : null,
+    h('div', 'grid grid-cols-3 gap-2', scores.concat(mineBox)),
+    L_ && (fxT || payT) ? h('div', 'w-full bg-toss-fill rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12px] tabular-nums', [
+      h('span', 'font-semibold text-toss-body inline-flex items-center gap-1.5 min-w-0', [ic((CUR[L_.cur] || [, , 'currency_exchange'])[2], 'text-[16px] text-toss-bluet shrink-0'), h('span', 'truncate', fxT || '환율 받는 중')]),
+      payT ? h('span', 'text-toss-muted font-medium shrink-0', payT) : null]) : null
+  ].filter(Boolean));
+
+  /* ── 방문 기록 ── */
+  const list = h('div', 'flex flex-col divide-y divide-toss-line text-[14px]');
+  list.hidden = !u.listOpen;
+  plans.forEach(v => list.append(btn('py-3 flex flex-col gap-1 tabular-nums text-left w-full', [h('div', 'flex items-center gap-1.5', [h('span', 'px-2 py-0.5 rounded-lg bg-toss-blue-soft text-toss-bluet text-[12px] font-bold', (v.date || '') < today() ? '지난 예정' : '예정'), h('span', 'font-bold text-toss-ink', join(dotDate(v.date), v.who))]),
+    v.memo ? h('p', 'text-toss-body text-[13px]', v.memo) : null], () => visitSheet(r, v, 'plan'), { 'aria-label': '예정 → 방문으로 바꾸기' })));
+  vs.forEach(v => list.append(btn('py-3 flex flex-col gap-1 tabular-nums text-left w-full', [
+    h('div', 'flex items-center justify-between gap-2 w-full', [h('p', 'font-bold text-toss-ink', [join(dotDate(v.date) || '날짜 없음', v.who), v.again ? ' · ' : '', v.again ? h('span', v.again === '재방문' ? 'text-toss-navy' : 'text-toss-body', v.again) : '']),
+      +v.rate ? h('span', 'inline-flex items-center gap-0.5 text-[13px] font-bold text-toss-ink shrink-0', [ic('pets-f', 'text-[14px] text-toss-navy'), h('span', '', (+v.rate).toFixed(1))]) : null]),
+    (v.menu || v.memo) ? h('p', 'text-toss-body text-[13px]', join(v.menu, v.memo)) : null], () => visitSheet(r, v, 'edit'), { 'aria-label': '이 기록 고치기' })));
+  if (!plans.length && !vs.length) list.append(h('p', 'py-3 text-[13px] text-toss-muted', '아직 방문 기록이 없어요'));
+  const formSec = visitForm(r, u, items);
+  const visitSec = sec([h('div', 'flex items-center justify-between', [
+    btn('inline-flex items-center gap-1.5 text-[17px] font-bold text-toss-ink', [ic('check_circle', 'text-[20px] text-toss-body'), h('span', '', `방문 기록 (${vs.length})`), ic('expand_more', 'text-[20px] text-toss-muted')], () => { u.listOpen = !u.listOpen; list.hidden = !u.listOpen; }, { 'aria-expanded': String(u.listOpen) }),
+    btn('px-3.5 py-1.5 rounded-xl bg-toss-blue-soft text-toss-bluet text-[13px] font-bold', '+ 기록 남기기', () => formSec.scrollIntoView({ behavior: 'smooth', block: 'start' }))]), list, queueBtn(r)].filter(Boolean));
+
+  /* ── 위치 · 주차 ── */
+  const aKo = addrKo(r) || (L_ ? '' : r.주소), aNat = addrNative(r);
+  const parkTone = { shop: ['bg-toss-green-soft/75', 'text-toss-green'], near: ['bg-toss-red-soft/70', 'text-toss-red'], no: ['bg-toss-red-soft/70', 'text-toss-red'], unk: ['bg-toss-fill', 'text-toss-muted'] }[p.k];
+  const cnt = r.식당주차_대수 || (p.t.match(/(\d+)대/) || [])[1];
+  const parkTitle = p.k === 'shop' ? (cnt ? `가게 주차 ${cnt}대 가능` : '가게 주차 가능') : p.k === 'unk' ? '주차 조사 필요' : L_ ? '전용 주차 불가' : '주차 불가';
+  const parkDesc = join(p.k !== 'shop' && r.근처주차_이름 ? '인근 ' + r.근처주차_이름 + ' 이용' : '', r.식당주차_메모, p.k !== 'shop' ? r.근처주차_메모 : '', r.식당주차_요금).replace(/^(가능|불가|있음|없음)\s*[\/—–-]\s*/, '');
+  const mapBtn = (href, icon, color, t) => href ? h('a', 'min-h-11 px-2.5 rounded-2xl bg-toss-fill text-toss-ink text-[13px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap', [ic(icon, `text-[17px] ${color}`), h('span', '', t)], { href, target: '_blank', rel: 'noopener noreferrer' }) : null;
+  const q = encodeURIComponent(aNat || nat || ko);
+  const maps = L_ ? [mapBtn(placeUrl('google', r), 'public', 'text-toss-body', '구글 지도'),
+      mapBtn(`https://maps.apple.com/?q=${encodeURIComponent(nat || ko)}` + (isFinite(+r.위도) && +r.위도 ? `&ll=${(+r.위도).toFixed(6)},${(+r.경도).toFixed(6)}` : `&address=${q}`), 'map', 'text-toss-bluet', '애플 지도'),
+      safe(r.타베로그) ? mapBtn(safe(r.타베로그), 'star', 'text-toss-star', '타베로그') : safe(r.레빗링크) ? mapBtn(safe(r.레빗링크), 'star', 'text-toss-star', '레빗') : null].filter(Boolean)
+    : [mapBtn(placeUrl('kakao', r), 'location_on', 'text-toss-star', '카카오맵'), mapBtn(placeUrl('naver', r), 'map', 'text-toss-green', '네이버 지도'), mapBtn(placeUrl('google', r), 'public', 'text-toss-body', '구글 지도')];
+  const copyAddr = aNat || aKo;
+  const locSec = sec([
+    h('div', 'flex items-center justify-between', [h('h2', 'text-[17px] font-bold text-toss-ink', '위치 · 주차 안내'),
+      copyAddr ? btn('px-2.5 py-1 rounded-xl bg-toss-fill text-toss-body text-[12px] font-bold inline-flex items-center gap-1', [ic('content_copy', 'text-[14px]'), h('span', '', aNat ? '현지어 주소 복사' : '주소 복사')], () => copy(copyAddr, '주소를 복사했어요')) : null]),
+    h('div', 'flex flex-col gap-2', [
+      aKo || r.가는길 ? h('p', 'text-[15px] text-toss-ink font-medium break-keep', aKo + (r.가는길 ? (aKo ? ' ' : '') + `(${r.가는길})` : '')) : !aNat ? h('p', 'text-[15px] text-toss-muted font-medium', '주소 정보 없음') : null,
+      aNat ? h('div', 'pressable bg-toss-fill rounded-2xl p-3.5 flex items-center justify-between gap-3 cursor-pointer', [
+        h('div', 'flex flex-col gap-1 min-w-0 flex-1', [h('span', 'text-[11px] font-bold text-toss-muted inline-flex items-center gap-1 flex-wrap', [h('span', '', '택시·지도용 현지어 주소'), h('span', 'text-toss-bluet', '· 누르면 크게 보기')]),
+          h('p', 'text-[15px] font-bold text-toss-ink leading-snug break-keep', aNat)]),
+        btn('w-11 h-11 rounded-2xl bg-toss-card text-toss-navy shadow-sm inline-flex items-center justify-center shrink-0', ic('volume_up', 'text-[22px]'), e => { e.stopPropagation(); speak(aNat, L_.voice, e.currentTarget); }, { 'aria-label': '현지어 주소 듣기' })
+      ], { role: 'button', tabindex: '0', 'aria-label': '기사님께 보여줄 주소 크게 보기', on: { click: () => taxiSheet(r), keydown: e => { if (e.key === 'Enter') taxiSheet(r); } } }) : null
+    ].filter(Boolean)),
+    h('div', `${parkTone[0]} rounded-2xl p-3.5 flex items-start gap-2.5`, [ic('local_parking', `text-[20px] ${parkTone[1]} shrink-0 mt-0.5`),
+      h('div', 'flex flex-col gap-0.5 min-w-0', [h('span', `text-[14px] font-bold ${parkTone[1]}`, parkTitle), parkDesc ? h('span', 'text-[13px] text-toss-body leading-snug break-keep', cut(parkDesc, 160)) : null])]),
+    h('div', `grid ${maps.length === 3 ? 'grid-cols-3' : 'grid-cols-2'} gap-2 pt-0.5`, maps)
+  ], 'gap-3.5');
+
+  /* ── 대표 메뉴 (눌러서 담기) + 영업시간 ── */
+  const menuSec = sec([
+    h('div', 'flex items-center justify-between gap-2', [
+      h('h2', 'text-[17px] font-bold text-toss-ink inline-flex items-center gap-1.5', [ic(mi, 'text-[20px] text-toss-body'), h('span', '', '대표 메뉴'), ml && ml !== '메뉴' ? h('span', 'px-2 py-0.5 rounded-lg bg-toss-fill text-toss-muted text-[12px] font-bold', ml) : null]),
+      priceLine(r) ? h('span', 'text-[12px] font-semibold text-toss-muted tabular-nums', priceLine(r).replace(/^1인 (약 )?/, '1인 약 ')) : null]),
+    items.length ? h('div', 'flex flex-col gap-2 text-[14px]', items.map((m, i) => menuRow(r, u, m, i, L_, natFirst))) : h('p', 'text-[14px] text-toss-muted', '메뉴 정보가 아직 없어요'),
+    orderCard(r, u, items, L_),
+    hoursBlock(r, u)
+  ].filter(Boolean), 'gap-3.5');
+
+  /* ── 유튜브 (시트 자료) ── */
+  const yt = isDb(r) ? (S.data.yt || []).find(x => x.우리DB === r.식당ID) : r;
+  const videos = yt ? (yt.시각링크 || yt.영상링크 || '').split(/\s+/).filter(x => safe(x)).slice(0, 4) : [];
+  const ytSec = videos.length ? sec([h('h2', 'text-[17px] font-bold text-toss-ink inline-flex items-center gap-1.5', [ic('smart_display-f', 'text-[20px] text-toss-red'), h('span', '', '유튜브')]),
+    h('p', 'text-[13px] text-toss-body break-keep', join(yt.채널, ytWord(yt), yt.최근게시일)),
+    h('div', 'grid grid-cols-2 gap-2', videos.map((x, i) => h('a', 'min-h-11 px-3 rounded-2xl bg-toss-fill text-toss-ink text-[14px] font-bold inline-flex items-center justify-center gap-1.5', [ic('smart_display', 'text-[18px] text-toss-red'), h('span', '', '영상 ' + (i + 1))], { href: safe(x), target: '_blank', rel: 'noopener noreferrer' })))]) : null;
+
+  $('vDetail').replaceChildren(
+    h('header', 'sticky top-0 z-20 bg-toss-card/90 backdrop-blur-xl border-b border-toss-line/60 px-4 h-14 flex items-center justify-between', [
+      btn('min-h-10 min-w-10 rounded-full text-toss-ink inline-flex items-center justify-center', ic('arrow_back_ios_new', 'text-[20px]'), () => history.back(), { 'aria-label': '뒤로 가기' }),
+      h('span', 'text-[17px] font-bold text-toss-ink truncate px-2 max-w-[200px]', ko),
+      h('div', 'flex items-center gap-1', [
+        btn('min-h-10 min-w-10 rounded-full inline-flex items-center justify-center ' + (on ? 'text-toss-bluet' : 'text-toss-muted'), ic(on ? 'bookmark-f' : 'bookmark', 'text-[21px]'), () => toggleMark(r), { 'aria-label': on ? '저장 해제' : '저장', 'aria-pressed': String(on) }),
+        btn('min-h-10 min-w-10 rounded-full text-toss-body inline-flex items-center justify-center', ic('ios_share', 'text-[20px]'), async () => { const t = shareText(r); try { if (navigator.share) return void await navigator.share({ text: t }); } catch (e) { if (e.name === 'AbortError') return; } copy(t, '가게 정보를 복사했어요'); }, { 'aria-label': '공유' })])
+    ]),
+    h('main', 'flex flex-col gap-3', [top, visitSec, locSec, menuSec, formSec, ytSec, h('div', 'h-4')].filter(Boolean)),
+    h('div', 'fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-toss-card/90 backdrop-blur-xl border-t border-toss-line/80 rounded-t-3xl px-4 py-3 grid grid-cols-2 gap-2.5 z-20', [
+      btn('min-h-12 px-4 rounded-2xl bg-toss-blue-soft text-toss-bluet text-[15px] font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap', [ic('directions', 'text-[20px]'), h('span', '', L_ ? '현지 길찾기' : '길찾기')], () => goRoute(r)),
+      tripBtn(r)
+    ])
+  );
+  if (L_) loadFx();
+}
+
+/** 메뉴 한 줄: 누르면 담기/빼기. 해외는 현지어 이름 · 현지 가격(≈원) · 듣기 */
+function menuRow(r, u, m, i, L_, natFirst) {
+  const on = u.sel.has(i), n = priceNum(m.price), cur = m.price ? curOf(m.price, r) : '';
+  const krw = L_ && n != null && cur !== 'KRW' ? krwText(toKrw(n, cur)) : '';
+  const big = natFirst && m.nat ? m.nat : m.ko || m.nat, small = natFirst && m.nat ? m.ko : m.ko ? m.nat : '';
+  const row = h('div', 'menu-row rounded-2xl border px-3 py-3 flex items-center justify-between gap-2.5 cursor-pointer ' + (on ? 'border-toss-blue/30 bg-toss-blue-soft/60' : 'border-toss-line bg-toss-fill/50'), [
+    h('div', 'flex items-center gap-2.5 min-w-0 flex-1', [
+      ic(on ? 'check_circle-f' : 'radio_button_unchecked', 'text-[22px] shrink-0 ' + (on ? 'text-toss-bluet' : 'text-toss-muted/60')),
+      h('div', 'flex flex-col gap-0.5 min-w-0 flex-1', [
+        h('div', 'flex items-center gap-1.5 flex-wrap min-w-0', [h('span', 'font-bold text-toss-ink break-keep', big), m.rec ? h('span', 'px-2 py-0.5 rounded-lg bg-toss-card text-toss-bluet text-[11px] font-bold', '추천') : null]),
+        small ? h('span', 'text-[12.5px] text-toss-muted break-keep', small) : null])]),
+    h('div', 'flex items-center gap-2 shrink-0', [
+      m.price ? h('div', 'text-right tabular-nums', [h('span', 'font-bold text-toss-ink block', n != null && cur !== 'KRW' && L_ ? curText(n, cur) : m.price.replace(/\s+/g, '')), krw ? h('span', 'text-[11.5px] text-toss-muted', krw) : null]) : null,
+      L_ && m.nat ? btn('w-10 h-10 rounded-xl bg-toss-card text-toss-navy shadow-sm inline-flex items-center justify-center shrink-0', ic('volume_up', 'text-[20px]'), e => { e.stopPropagation(); speak(m.nat, L_.voice, e.currentTarget); }, { 'aria-label': (m.ko || m.nat) + ' 듣기' }) : null
+    ].filter(Boolean))
+  ], { role: 'button', tabindex: '0', 'aria-pressed': String(on), 'aria-label': (m.ko || m.nat) + (on ? ' 담음' : ' 담기') });
+  const tog = () => { on ? u.sel.delete(i) : u.sel.add(i); drawDetail(); };
+  row.addEventListener('click', tog);
+  row.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tog(); } });
+  return row;
+}
+/** 담은 메뉴 합계 (원화 또는 현지 화폐) */
+function orderSum(r, items, sel) {
+  const picked = [...sel].sort((a, b) => a - b).map(i => items[i]).filter(Boolean);
+  let tot = 0, cur = '', ok = picked.length > 0;
+  picked.forEach(m => { const n = priceNum(m.price); if (n == null) { ok = false; return; } const c = curOf(m.price, r); if (cur && c !== cur) ok = false; cur = c; tot += n; });
+  return { picked, tot: ok ? tot : null, cur };
+}
+/** 주문 문장: 현지어 + 한국어 뜻 (요청 문장 포함) */
+function orderText(r, items, u) {
+  const L_ = locOf(r), { picked } = orderSum(r, items, u.sel);
+  const nats = picked.map(m => m.nat || m.ko), kos = picked.map(m => m.ko || m.nat);
+  const req = [...u.req].sort();
+  const nat = [picked.length ? L_.lang.order(nats.join(L_.lang.sep)) : ''].concat(req.map(i => L_.lang.req[i] + (/[。.!?]$/.test(L_.lang.req[i]) ? '' : /[a-z]/i.test(L_.lang.req[i]) ? '.' : '。'))).filter(Boolean).join(' ');
+  const ko = [picked.length ? kos.join(', ') + ' 주세요.' : ''].concat(req.map(i => REQ_KO[i] + '.')).filter(Boolean).join(' ');
+  return { nat, ko };
+}
+function orderCard(r, u, items, L_) {
+  if (!u.sel.size) return null;
+  const { picked, tot, cur } = orderSum(r, items, u.sel);
+  const totT = tot == null ? '' : cur === 'KRW' ? won(tot) + '원' : curText(tot, cur);
+  if (!L_) return h('div', 'bg-toss-blue-soft/70 rounded-2xl p-3.5 flex items-center justify-between gap-2 tabular-nums', [
+    h('div', 'flex flex-col gap-0.5 min-w-0', [h('span', 'text-[12px] font-bold text-toss-navy inline-flex items-center gap-1', [ic('receipt_long', 'text-[15px] shrink-0'), h('span', '', `담은 메뉴 ${picked.length}개`)]),
+      h('p', 'text-[13px] font-semibold text-toss-ink truncate', picked.map(m => m.ko).join(', '))]),
+    totT ? h('span', 'text-[16px] font-bold text-toss-navy shrink-0', totT) : null]);
+  const t = orderText(r, items, u);
+  return h('div', 'bg-toss-blue-soft/70 rounded-2xl p-3.5 flex flex-col gap-2.5', [
+    h('div', 'flex items-center justify-between gap-2', [
+      h('span', 'text-[12px] font-bold text-toss-navy inline-flex items-center gap-1 tabular-nums min-w-0', [ic('receipt_long', 'text-[15px] shrink-0'), h('span', 'truncate', `담은 메뉴 ${picked.length}개` + (totT ? ' · ' + totT : ''))]),
+      h('div', 'flex items-center gap-1.5 shrink-0', [
+        btn('min-h-9 px-2.5 rounded-xl bg-toss-card text-toss-navy text-[12px] font-bold inline-flex items-center gap-1 shadow-sm whitespace-nowrap', [ic('volume_up', 'text-[16px]'), h('span', '', '듣기')], e => speak(t.nat, L_.voice, e.currentTarget), { 'aria-label': '주문 문장 듣기' }),
+        btn('min-h-9 px-2.5 rounded-xl bg-toss-card text-toss-navy text-[12px] font-bold inline-flex items-center gap-1 shadow-sm whitespace-nowrap', [ic('content_copy', 'text-[15px]'), h('span', '', '복사')], () => copy(t.nat, '주문 문장을 복사했어요'))])]),
+    h('p', 'text-[15px] font-bold text-toss-ink leading-snug select-all break-keep', t.nat),
+    h('p', 'text-[12px] text-toss-body break-keep', t.ko),
+    btn('w-full min-h-10 rounded-xl bg-toss-blue text-white text-[13px] font-bold inline-flex items-center justify-center gap-1.5', [ic('open_in_full', 'text-[17px]'), h('span', '', '점원에게 크게 보여주기')], () => clerkSheet(r))
+  ]);
+}
+/** 점원에게 보여주는 주문서 (가운데 크게) */
+function clerkSheet(r) {
+  const u = duFor(r), L_ = locOf(r), items = menuItems(r);
+  const draw = () => {
+    const { picked, tot, cur } = orderSum(r, items, u.sel), t = orderText(r, items, u);
+    const totK = tot != null && cur !== 'KRW' ? krwText(toKrw(tot, cur)) : '';
+    const body = [
+      h('div', 'bg-toss-blue-soft/80 rounded-2xl p-4 flex flex-col gap-2', [
+        h('p', 'text-[19px] font-bold text-toss-ink leading-snug break-keep', t.nat || '메뉴를 담거나 요청을 골라 주세요'),
+        t.ko ? h('p', 'text-[13px] text-toss-body break-keep', t.ko) : null,
+        h('div', 'mt-1 grid grid-cols-2 gap-2', [
+          btn('min-h-11 rounded-xl bg-toss-blue text-white text-[14px] font-bold inline-flex items-center justify-center gap-1.5', [ic('volume_up', 'text-[19px]'), h('span', '', L_.lang.name + ' 듣기')], () => speak(t.nat, L_.voice)),
+          btn('min-h-11 rounded-xl bg-toss-card text-toss-ink text-[14px] font-bold inline-flex items-center justify-center gap-1.5 shadow-sm', [ic('content_copy', 'text-[18px]'), h('span', '', '주문서 복사')], () => copy(t.nat, '주문서를 복사했어요'))])
+      ].filter(Boolean)),
+      picked.length ? h('div', 'flex flex-col divide-y divide-toss-line', [...u.sel].sort((a, b) => a - b).map(i => { const m = items[i], n = priceNum(m.price), c = m.price ? curOf(m.price, r) : '';
+        return h('div', 'py-3 flex items-center justify-between gap-2', [h('div', 'flex flex-col gap-0.5 min-w-0 flex-1', [h('span', 'text-[17px] font-bold text-toss-ink leading-snug break-keep', m.nat || m.ko),
+          h('span', 'text-[13px] font-medium text-toss-body break-keep', join(m.nat ? m.ko : '', n != null ? curText(n, c) + (c !== 'KRW' && toKrw(n, c) ? ` (${krwText(toKrw(n, c))})` : '') : ''))]),
+          btn('px-2.5 py-1.5 rounded-xl bg-toss-fill text-toss-muted text-[12px] font-bold shrink-0', '빼기', () => { u.sel.delete(i); drawDetail(); draw(); })]); })) : null,
+      tot != null ? h('div', 'bg-toss-fill rounded-2xl px-4 py-3 flex items-center justify-between tabular-nums', [h('span', 'text-[14px] font-bold text-toss-body', '예상 합계'),
+        h('div', 'text-right', [h('span', 'text-[18px] font-bold text-toss-ink', curText(tot, cur)), totK ? h('span', 'text-[12px] text-toss-muted ml-1', `(${totK})`) : null])]) : null,
+      h('div', 'flex flex-col gap-2', [h('span', 'text-[12px] font-bold text-toss-muted', '자주 쓰는 요청 (함께 띄우기)'),
+        h('div', 'flex flex-wrap gap-1.5', REQ_KO.map((x, i) => { const a = u.req.has(i);
+          return btn('px-3 py-1.5 rounded-xl text-[12px] ' + (a ? 'bg-toss-blue-soft text-toss-navy border border-toss-blue/40 font-bold' : 'bg-toss-fill text-toss-body font-semibold'), x, () => { a ? u.req.delete(i) : u.req.add(i); drawDetail(); draw(); }, { 'aria-pressed': String(a) }); }))])
+    ].filter(Boolean);
+    sheet('담은 메뉴 · ' + (nameNative(r) || fullName(r)), '점원에게 보여주는 주문서', body, { center: true });
+  };
+  draw();
+}
+/** 기사님께 보여주는 주소 (가운데 크게) */
+function taxiSheet(r) {
+  const L_ = locOf(r), aNat = addrNative(r), nat = nameNative(r) || fullName(r);
+  const line = L_.lang.taxi(nat), say = aNat + (L_.lang.sep === '、' ? '、' : ', ') + line;
+  sheet(fullName(r), '기사님께 보여주는 주소', [
+    h('div', 'bg-toss-blue-soft/80 rounded-2xl p-4 flex flex-col gap-2', [
+      h('p', 'text-[22px] font-bold text-toss-ink leading-snug select-all break-keep', aNat),
+      h('p', 'text-[14px] font-semibold text-toss-body break-keep', line),
+      h('p', 'text-[12px] text-toss-muted break-keep', join(addrKo(r), '') + ` (${fullName(r)}까지 가 주세요)`)]),
+    h('div', 'grid grid-cols-2 gap-2', [
+      btn('min-h-11 rounded-2xl bg-toss-blue text-white text-[14px] font-bold inline-flex items-center justify-center gap-1.5', [ic('volume_up', 'text-[18px]'), h('span', '', L_.lang.name + '로 들려주기')], () => speak(say, L_.voice)),
+      btn('min-h-11 rounded-2xl bg-toss-fill text-toss-ink text-[14px] font-bold inline-flex items-center justify-center gap-1.5', [ic('content_copy', 'text-[18px]'), h('span', '', '주소 복사')], () => copy(aNat, '주소를 복사했어요'))])
+  ], { center: true });
+}
+/** 영업 상태 카드 + 요일별 (요일 누르면 위 카드가 그날로) */
+function hoursBlock(r, u) {
+  if (!r.영업시간 && !r.정기휴무 && !phoneOf(r)) return null;
+  const todayI = (new Date(today() + 'T12:00:00+09:00').getDay() + 6) % 7, sel = u.day == null ? todayI : u.day;
+  const days = [0, 1, 2, 3, 4, 5, 6].map(i => dayHours(r, i));
+  const d = days[sel], closed = !!(d && d.off), tag = i => i === todayI ? '오늘' : i === (todayI + 1) % 7 ? '내일' : '';
+  const badge = !d ? '정보 없음' : closed ? '휴무' : sel === todayI ? nowBadge(d) : sel === (todayI + 1) % 7 ? '영업 예정' : '영업';
+  const checked = r.영업_조회일 ? mdDot(String(r.영업_조회일).slice(0, 10)) : '';
+  const metaT = (tag(sel) ? `${tag(sel)}(${WEEK[sel]})` : `${WEEK[sel]}요일`) + (checked && sel !== todayI ? ` · ${checked} 확인` : '');
+  const stale = r.영업재확인 === '재확인 필요' || (r.영업_조회일 && (Date.now() - new Date(String(r.영업_조회일).slice(0, 10)).getTime()) > 30 * 864e5);
+  const tone = closed ? ['bg-toss-red-soft/75 border-toss-red/15', 'bg-toss-red', 'text-toss-red'] : ['bg-toss-green-soft/75 border-toss-green/15', 'bg-toss-green', 'text-toss-green'];
+  const card = d || r.영업시간 ? h('div', `${tone[0]} border rounded-2xl px-4 py-3.5 flex flex-col gap-1.5`, [
+    h('div', 'flex items-center justify-between gap-2 tabular-nums', [
+      h('div', 'flex items-center gap-2 min-w-0', [h('span', `px-2.5 py-1 rounded-full ${tone[1]} text-white text-[11.5px] font-bold inline-flex items-center gap-1.5 shrink-0 leading-none`, [h('span', 'w-1.5 h-1.5 rounded-full bg-white'), h('span', '', badge)]),
+        h('span', 'text-[15px] font-bold text-toss-ink truncate', d ? d.main : '영업시간 정보 없음')]),
+      h('span', `text-[12px] font-semibold ${tone[2]} shrink-0`, metaT)]),
+    d && d.note ? h('p', 'text-[12.5px] font-semibold text-toss-ink/85 leading-snug break-keep', d.note) : null,
+    stale ? h('p', 'text-[12px] text-toss-muted leading-snug break-keep', `확인한 지 ${checked ? '오래돼서' : '오래돼서'} 실제 영업시간과 다를 수 있어요.` + (checked ? ` (${checked} 확인)` : '')) : null
+  ].filter(Boolean)) : null;
+  const list = r.영업시간 || r.정기휴무 ? h('div', 'flex flex-col gap-1 text-[13px] tabular-nums', days.map((x, i) => {
+    const a = i === sel, pill = tag(i) || (a ? '선택' : '');
+    const row = h('div', a ? 'flex items-center justify-between gap-3 bg-toss-blue-soft/75 border border-toss-blue/15 rounded-2xl px-3 py-2.5 -mx-3 cursor-pointer' : `flex items-center justify-between gap-3 rounded-xl px-2 py-1.5 -mx-2 ${x && x.off ? 'text-toss-muted' : 'text-toss-body'} cursor-pointer`, [
+      h('span', 'inline-flex items-center gap-1.5 shrink-0' + (a ? ' font-bold text-toss-navy' : ''), [h('span', a ? 'text-[14px]' : '', WEEK[i]), pill ? h('span', `px-1.5 py-0.5 rounded-md ${a ? 'bg-toss-blue text-white' : 'bg-toss-fill text-toss-muted'} text-[10.5px] font-bold leading-none`, pill) : null]),
+      h('div', 'flex flex-col items-end gap-0.5 text-right min-w-0', a ? [h('span', 'text-[13.5px] font-bold text-toss-ink', x ? x.main : '-'), x && x.note ? h('span', 'text-[11.5px] text-toss-body break-keep', x.note) : null] : [h('span', '', x ? x.main : '-')])
+    ], { role: 'button', tabindex: '0', 'aria-pressed': String(a), 'aria-label': WEEK[i] + '요일 영업시간' });
+    const pick = () => { u.day = i; drawDetail(); };
+    row.addEventListener('click', pick); row.addEventListener('keydown', e => { if (e.key === 'Enter') pick(); });
+    return row;
+  })) : null;
+  const ph = phoneOf(r);
+  return h('div', 'border-t border-toss-line pt-4 flex flex-col gap-3.5', [card, list,
+    h('div', 'border-t border-toss-line pt-2.5 flex items-center justify-between gap-3 text-[14px]', [h('span', 'text-toss-muted font-semibold', '가게 전화번호'),
+      ph ? h('a', 'font-bold text-toss-bluet tabular-nums', ph, { href: 'tel:' + ph.replace(/[^\d+]/g, '') }) : h('span', 'text-toss-muted', '-')])].filter(Boolean));
+}
+/** 방문 기록 남기기 (상세 안, Stitch A-2) */
+function visitForm(r, u, items) {
+  const f = u.f;
+  if (!f.menu && u.sel.size) f.menu = [...u.sel].sort((a, b) => a - b).map(i => items[i] && (items[i].ko || items[i].nat)).filter(Boolean).join(', ');   // 담은 메뉴를 먹은 메뉴로
+  const pick = (list, key, cls) => h('div', 'grid grid-cols-3 gap-2', list.map(x => {
+    const a = f[key] === x;
+    return btn('min-h-10 rounded-2xl text-[13px] inline-flex items-center justify-center gap-1 ' + (a ? 'bg-toss-act text-toss-act-ink border border-toss-act-line font-bold' : 'bg-toss-fill text-toss-body font-semibold') + (cls || ''),
+      x === '기타' ? [ic('more_horiz', 'text-[16px]'), h('span', '', x)] : x, () => { f[key] = a ? '' : x; drawDetail(); }, { 'aria-pressed': String(a) });
+  }));
+  const paw = pawPicker(f.rate, v => { f.rate = v; lab.textContent = v ? `${v.toFixed(1)} / 5.0` : '안 매김'; });
+  const lab = h('span', 'text-[13px] font-bold text-toss-navy tabular-nums', f.rate ? `${(+f.rate).toFixed(1)} / 5.0` : '안 매김');
+  const inp = (key, ph, type) => h('input', 'w-full min-h-11 rounded-2xl bg-toss-fill border-0 px-3.5 text-[14px] text-toss-ink placeholder:text-toss-muted', null, { type: type || 'text', placeholder: ph, value: f[key] || '', on: { input: e => { f[key] = e.target.value; } } });
+  const field = (t, key, type) => h('label', 'bg-toss-fill rounded-2xl p-3.5 flex flex-col gap-0.5', [h('span', 'text-[12px] font-semibold text-toss-muted', t),
+    h('input', 'bg-transparent border-0 p-0 text-[15px] font-bold text-toss-ink tabular-nums w-full', null, { type, value: f[key], on: { input: e => { f[key] = e.target.value; } } })]);
+  const save = btn('w-full min-h-12 rounded-2xl bg-toss-blue text-white text-[15px] font-bold', '방문 기록 저장', async () => {
+    save.disabled = true;
+    await saveVisit({ id: vid(), date: f.date || today(), key: keyOf(r), name: fullName(r), tab: TABN[tabOf(r)], who: f.who, kind: '방문', time: f.time || '', menu: f.menu.trim(), memo: f.memo.trim(), again: f.again, rate: f.rate ? String(f.rate) : '' });
+    u.f = { date: today(), time: hhmm(), who: '', rate: 0, again: '', menu: '', memo: '' }; u.listOpen = true;
+    toast('방문 기록을 저장했어요'); drawDetail(); window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+  return h('section', 'mx-4 bg-toss-card rounded-3xl p-5 flex flex-col gap-4 border border-toss-line shadow-sm scroll-mt-16', [
+    h('div', 'flex items-center justify-between', [h('h2', 'text-[17px] font-bold text-toss-ink', '방문 기록 남기기'), h('span', 'text-[12px] text-toss-muted font-semibold', '내 기억 메모')]),
+    h('div', 'grid grid-cols-2 gap-2.5', [field('날짜', 'date', 'date'), field('시각', 'time', 'time')]),
+    h('div', 'flex flex-col gap-2', [h('span', 'text-[12px] font-bold text-toss-muted', '누구랑'), pick(WHO, 'who')]),
+    h('div', 'flex flex-col gap-2', [h('div', 'flex items-center justify-between', [h('span', 'text-[12px] font-bold text-toss-muted', ['내 평점 ', h('span', 'font-medium', '(0.5점 단위)')]), lab]), paw.box]),
+    h('div', 'flex flex-col gap-2', [h('span', 'text-[12px] font-bold text-toss-muted', '만족도'), pick(['재방문', '경험', '비추'], 'again')]),
+    inp('menu', '먹은 메뉴 (예: ' + (items.slice(0, 2).map(m => m.ko || m.nat).join(', ') || '대표 메뉴') + ')'),
+    inp('memo', '메모 한 줄'),
+    save
+  ]);
+}

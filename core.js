@@ -3,7 +3,7 @@
    데이터는 이 파일에 없음. 맛집사이트.gs 웹 앱에서 열쇠로 받음.
    오프라인 저장(IndexedDB)은 '이 기기에 저장'을 켠 기기에서만, 열쇠가 막히거나 [지우기] 하면 같이 지움 */
 
-const VER = '1.0.1';   // 사이트 파일 버전
+const VER = '1.1.0';   // 사이트 파일 버전
 const SKEY = 'matjip.conn', PKEY = 'matjip.pending';
 const URL_OK = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]{20,}\/exec$/;
 const KEY_OK = /^[A-Za-z0-9_-]{43}$/;
@@ -134,7 +134,8 @@ const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10)
 const dotDate = d => String(d || '').replace(/-/g, '.');
 const mdDot = d => { const m = String(d || '').match(/^\d{4}-(\d{2})-(\d{2})/); return m ? `${m[1]}.${m[2]}` : ''; };
 const won = n => Number(n).toLocaleString('ko-KR');
-const fullName = r => {   // 이름에 이미 지점이 들어 있으면(本店=본점) 안 붙임
+const fullName = r => {   // 이름에 이미 지점이 들어 있으면(本店=본점) 안 붙임. 해외 가게는 한국어 이름
+  if (abroad(r)) return nameKo(r);
   if (!r.이름) return r.식당 || '';
   const b = r.지점 && r.지점 !== '단일' ? r.지점 : '';
   return b && !r.이름.includes(b) && !(b === '본점' && /本店/.test(r.이름)) ? r.이름 + ' ' + b : r.이름;
@@ -184,8 +185,9 @@ const PARK_BOX = { shop: 'bg-toss-green-soft text-toss-green', near: 'bg-toss-re
 const PARK_TXT = { shop: 'font-semibold text-toss-green', near: 'font-medium text-toss-red', no: 'font-medium text-toss-red', unk: 'font-medium text-toss-muted' };
 /** 외부 평점 한 줄: 카카오(일본은 타베로그) · 구글 · 레빗 */
 function rateLine(r) {
-  const main = r.나라 === '일본' ? '타베로그' : '카카오';
-  return join(r.주평점 && `${main} ${r.주평점}`, r.구글평점 && `구글 ${r.구글평점}`, r.레빗점수 && `레빗 ${r.레빗점수}`);
+  const g = r.구글평점 && `구글 ${r.구글평점}`, rv = r.레빗점수 && `레빗 ${r.레빗점수}`;
+  if (abroad(r)) { const t = r.타베로그평점 || (r.나라 === '일본' ? r.주평점 : ''); return join(g, t && `타베로그 ${t}`, rv); }   // 해외: 구글 먼저 (Stitch 통합)
+  const k = r.주평점 || r.카카오평점; return join(k && `카카오 ${k}`, g, rv);
 }
 /** 유튜브 평가 '강추 2 · 좋음 1' → 유튜버 몇 명이 뭐라 했나 */
 function ytWord(r) {
@@ -273,7 +275,16 @@ function sheet(title, label, body, opt) {
   const re = !!SHEET;
   if (SHEET) { layer = SHEET.layer; SHEET.back.remove(); SHEET.box.remove(); }   // 시트 → 시트: 기록 칸은 그대로, 다시 올라오는 움직임 없이
   const back = h('div', (re ? '' : 'scrim-in ') + 'fixed inset-0 bg-toss-scrim/40 z-30 max-w-md mx-auto', null, { on: { click: () => closeSheet() } });
-  const box = h('section', (re ? '' : 'sheet-in ') + 'fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-toss-card rounded-t-3xl p-5 pb-7 z-40 flex flex-col gap-3.5 shadow-2xl max-h-[85vh] overflow-y-auto', [
+  let box;
+  if (opt.center) {   // 가운데 크게 띄우기 (Stitch v2_5 점원·기사님께 보여주기)
+    const panel = h('section', 'modal-in pointer-events-auto w-full max-w-md bg-toss-card rounded-3xl p-5 flex flex-col gap-4 shadow-2xl max-h-[90vh] overflow-y-auto', [
+      h('div', 'flex items-center justify-between gap-2', [
+        h('div', 'flex flex-col min-w-0', [label ? h('span', 'text-[12px] font-bold text-toss-bluet', label) : null, h('h2', 'text-[18px] font-bold text-toss-ink break-keep', title)]),
+        btn('w-9 h-9 rounded-full bg-toss-fill text-toss-body inline-flex items-center justify-center shrink-0', ic('close', 'text-[20px]'), () => closeSheet(), { 'aria-label': '닫기' })])
+    ].concat(body), { role: 'dialog', 'aria-modal': 'true', 'aria-label': typeof title === 'string' ? title : title.textContent });
+    box = h('div', 'fixed inset-0 z-40 flex items-center justify-center p-3 pointer-events-none max-w-md mx-auto', panel);
+    back.className = 'scrim-in fixed inset-0 bg-toss-ink/65 backdrop-blur-sm z-30 max-w-md mx-auto';
+  } else box = h('section', (re ? '' : 'sheet-in ') + 'fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-toss-card rounded-t-3xl p-5 pb-7 z-40 flex flex-col gap-3.5 shadow-2xl max-h-[85vh] overflow-y-auto', [
     h('div', 'w-10 h-1 rounded-full bg-toss-line mx-auto shrink-0'),
     h('div', 'flex items-center justify-between gap-2', [
       h('div', 'min-w-0', [h('h2', 'text-[18px] font-bold text-toss-ink break-keep', title), label ? h('p', 'text-[12px] font-medium text-toss-muted mt-0.5 break-keep', label) : null]),
@@ -282,14 +293,14 @@ function sheet(title, label, body, opt) {
   ].concat(body), { role: 'dialog', 'aria-modal': 'true', 'aria-label': typeof title === 'string' ? title : title.textContent });
   document.body.append(back, box);
   if (!layer) { layer = { close: how => closeSheet(how) }; pushLayer(layer); }
-  SHEET = { back, box, layer, onClose: opt.onClose };
+  SHEET = { back, box, layer, onClose: opt.onClose, center: !!opt.center };
   return box;
 }
 /** how: 'pop'(뒤로 버튼으로 닫힘) · 'reuse'(바로 다른 화면·시트를 열 때) · 비움(그냥 닫기) */
 function closeSheet(how) {
   if (!SHEET) return;
   const s = SHEET; SHEET = null;
-  s.back.classList.add('scrim-out'); s.box.classList.add('sheet-out'); s.back.style.pointerEvents = s.box.style.pointerEvents = 'none';
+  s.back.classList.add('scrim-out'); s.box.classList.add(s.center ? 'scrim-out' : 'sheet-out'); s.back.style.pointerEvents = s.box.style.pointerEvents = 'none';
   setTimeout(() => { s.back.remove(); s.box.remove(); }, 270);   // 아래로 내려가며 닫힘
   dropLayer(s.layer, how);
   if (s.onClose) s.onClose();

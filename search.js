@@ -47,7 +47,7 @@ function near(q, h) {
 function search(rows, text, cols) {
   const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return { rows, fuzzy: [] };
-  rows.forEach(r => { if (r._h === undefined) { r._h = jamo(cols.map(k => r[k] || '').join(' ')); r._n = jamo((r[cols[0]] || '') + ' ' + (r[cols[1]] || '')); } });
+  rows.forEach(r => { if (r._h === undefined) { r._h = jamo(cols.map(k => r[k] || '').join(' ')); r._n = jamo(cols.slice(0, 5).map(k => r[k] || '').join(' ')); } });   // _n: 이름·한국어이름·현지이름·지점·식당
   const fuzzy = [], nameTests = [];
   const tests = words.map(w => {
     const fs = forms(w);

@@ -67,6 +67,7 @@ async function loadAll(fresh) {
   try { await loadTab('db', fresh); }
   catch (e) { S.err = msgOf(e); if (e.message === 'key' || e.message === 'http') return openSetup(S.err); return refresh(); }
   loadMine();
+  loadFx();   // 해외 가게 원화 환산 (하루 1번)
   for (const t of ['yt', 'etc']) { try { await loadTab(t, fresh); } catch (e) { } }
 }
 function resetData() { S.data = {}; S.src = {}; S.req++; resetPool(); V.role = null; }
