@@ -13,7 +13,7 @@ function show(v) {
   S.view = v; paint();
 }
 function paint() {
-  VIEWS.forEach(x => { const e = $('v' + x[0].toUpperCase() + x.slice(1)); if (e) e.hidden = x !== S.view; });
+  VIEWS.forEach(x => { const e = $('v' + x[0].toUpperCase() + x.slice(1)); if (!e) return; const on = x === S.view; if (on && e.hidden) { e.classList.remove('view-in'); void e.offsetWidth; e.classList.add('view-in'); } e.hidden = !on; });
   $('nav').hidden = !(S.view === 'list' || S.view === 'trip');
   $('nav').querySelectorAll('button').forEach(b => {
     const on = b.dataset.tab === S.view;

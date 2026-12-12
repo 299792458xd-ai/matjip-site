@@ -135,7 +135,7 @@ function visitSheet(r, rec, mode, after) {
     });
     body.push(del);
   }
-  sheet(mode === 'quick' ? fullName(r) + ' 빠른 기록' : '방문 기록 남기기', mode === 'edit' ? '기록 고치기' : mode === 'plan' ? '예정 → 방문' : fullName(r), body);
+  sheet(mode === 'quick' ? fullName(r) + ' 빠른 기록' : '방문 기록 남기기', mode === 'edit' ? '기록 고치기' : mode === 'plan' ? '예정 → 방문' : mode === 'quick' ? null : fullName(r), body);
 }
 
 /** 유튜브·기타 가게 재방문 + 우리DB에 없음 → [편입후보] 탭에 보내기 (주인만) */

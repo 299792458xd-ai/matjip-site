@@ -3,7 +3,7 @@
    데이터는 이 파일에 없음. 맛집사이트.gs 웹 앱에서 열쇠로 받음.
    오프라인 저장(IndexedDB)은 '이 기기에 저장'을 켠 기기에서만, 열쇠가 막히거나 [지우기] 하면 같이 지움 */
 
-const VER = '1.0.0';   // 사이트 파일 버전
+const VER = '1.0.1';   // 사이트 파일 버전
 const SKEY = 'matjip.conn', PKEY = 'matjip.pending';
 const URL_OK = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]{20,}\/exec$/;
 const KEY_OK = /^[A-Za-z0-9_-]{43}$/;
@@ -134,8 +134,14 @@ const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10)
 const dotDate = d => String(d || '').replace(/-/g, '.');
 const mdDot = d => { const m = String(d || '').match(/^\d{4}-(\d{2})-(\d{2})/); return m ? `${m[1]}.${m[2]}` : ''; };
 const won = n => Number(n).toLocaleString('ko-KR');
-const fullName = r => r.이름 ? r.이름 + (r.지점 && r.지점 !== '단일' ? ' ' + r.지점 : '') : r.식당 || '';
+const fullName = r => {   // 이름에 이미 지점이 들어 있으면(本店=본점) 안 붙임
+  if (!r.이름) return r.식당 || '';
+  const b = r.지점 && r.지점 !== '단일' ? r.지점 : '';
+  return b && !r.이름.includes(b) && !(b === '본점' && /本店/.test(r.이름)) ? r.이름 + ' ' + b : r.이름;
+};
 const isDb = r => !!r.식당ID;
+/** 전화: [전화번호] 칸이 없으면 메모의 '전화 02-…'에서 */
+const phoneOf = r => r.전화번호 || ((String(r.메모 || '').match(/(?:전화|☎|tel)\s*[:：]?\s*((?:0\d{1,2}|1\d{3})[-\s]?\d{3,4}(?:[-\s]?\d{4})?)/i) || [])[1] || '');
 const keyOf = r => r.식당ID || r.키 || (r.식당 + '|' + (r.주소 || ''));
 
 /** 두 좌표 사이 직선거리(km) */
@@ -190,7 +196,17 @@ function ytWord(r) {
   if (m.length) return `유튜버 ${m[0][2]}명 ${m[0][1]}`;
   return ch ? `유튜버 ${ch}명 소개` : '유튜브 소개';
 }
-const areaOf = r => isDb(r) ? (r.나라 === '일본' ? join(r.시군, r.동네) : [r.시군 && !/구$/.test(r.시군) && r.권역 !== '서울' ? r.시군 : r.시군, r.동네].filter(Boolean).join(' ')) : String(r.주소 || '').split(/\s+/).slice(1, 3).join(' ') || r.권역 || '';
+/** 동네 표기: '마포구 서교동' · '부산 수영구' · '화성 동탄구'. 시트에 동네가 없으면 주소에서 한 단계 더 읽음 */
+function areaOf(r) {
+  const a = String(r.주소 || '').split(/\s+/).filter(Boolean), sp = (...x) => x.filter(Boolean).join(' ');
+  if (!isDb(r)) return a.slice(1, 3).join(' ') || r.권역 || '';
+  if (r.나라 === '일본' || r.동네) return sp(r.시군, r.동네);
+  const i = a.findIndex(x => r.시군 && x.startsWith(r.시군)), nx = i >= 0 ? a[i + 1] || '' : '';
+  if (/(구|군|읍|면|동)$/.test(nx)) return sp(r.시군, nx);
+  const dong = (String(r.주소).match(/\(([^()]*?동)\)/) || [])[1];
+  const road = (nx.match(/^(.+?(?:로|길))/) || [, ''])[1].replace(/\d+/g, '');   // 성미산로23안길 → 성미산로
+  return sp(r.시군, dong || road);
+}
 const priceOf = r => { const p = String(r.가격1인 || '').replace(/[^\d]/g, ''); return p ? `1인 ${won(p)}원` : ''; };
 function menuText(r) {
   if (r.대표메뉴) return r.대표메뉴;
@@ -241,6 +257,7 @@ function dropLayer(layer, how) {
   if (how === 'reuse') { H.spare = true; setTimeout(() => { if (H.spare) { H.spare = false; H.pend++; history.back(); } }, 0); return; }
   H.pend++; history.back();
 }
+addEventListener('keydown', e => { if (e.key === 'Escape' && SHEET) { e.preventDefault(); closeSheet(); } });   // PC: Esc로 시트 닫기
 addEventListener('popstate', e => {
   if (H.pend) { H.pend--; return; }
   const d = (e.state && e.state.d) || 0;
@@ -249,16 +266,17 @@ addEventListener('popstate', e => {
 
 /* ───── 바텀시트 · 알림 ───── */
 let SHEET = null;
-/** Stitch 시트: 손잡이 + (작은 파란 글씨) + 제목 + 닫기 */
+/** Stitch 시트: 손잡이 + 제목 (+ 작은 설명) + 닫기 */
 function sheet(title, label, body, opt) {
   opt = opt || {};
   let layer = null;
-  if (SHEET) { layer = SHEET.layer; SHEET.back.remove(); SHEET.box.remove(); }   // 시트 → 시트: 기록 칸은 그대로
-  const back = h('div', 'fixed inset-0 bg-toss-scrim/40 z-30 max-w-md mx-auto', null, { on: { click: () => closeSheet() } });
-  const box = h('section', 'sheet-in fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-toss-card rounded-t-3xl p-5 pb-7 z-40 flex flex-col gap-3.5 shadow-2xl max-h-[85vh] overflow-y-auto', [
+  const re = !!SHEET;
+  if (SHEET) { layer = SHEET.layer; SHEET.back.remove(); SHEET.box.remove(); }   // 시트 → 시트: 기록 칸은 그대로, 다시 올라오는 움직임 없이
+  const back = h('div', (re ? '' : 'scrim-in ') + 'fixed inset-0 bg-toss-scrim/40 z-30 max-w-md mx-auto', null, { on: { click: () => closeSheet() } });
+  const box = h('section', (re ? '' : 'sheet-in ') + 'fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-toss-card rounded-t-3xl p-5 pb-7 z-40 flex flex-col gap-3.5 shadow-2xl max-h-[85vh] overflow-y-auto', [
     h('div', 'w-10 h-1 rounded-full bg-toss-line mx-auto shrink-0'),
     h('div', 'flex items-center justify-between gap-2', [
-      h('div', 'min-w-0', [label ? h('span', 'text-[12px] font-bold text-toss-bluet', label) : null, h('h2', 'text-[18px] font-bold text-toss-ink break-keep', title)]),
+      h('div', 'min-w-0', [h('h2', 'text-[18px] font-bold text-toss-ink break-keep', title), label ? h('p', 'text-[12px] font-medium text-toss-muted mt-0.5 break-keep', label) : null]),
       btn('text-[13px] font-bold text-toss-muted shrink-0', '닫기', () => closeSheet())
     ])
   ].concat(body), { role: 'dialog', 'aria-modal': 'true', 'aria-label': typeof title === 'string' ? title : title.textContent });
@@ -270,15 +288,19 @@ function sheet(title, label, body, opt) {
 /** how: 'pop'(뒤로 버튼으로 닫힘) · 'reuse'(바로 다른 화면·시트를 열 때) · 비움(그냥 닫기) */
 function closeSheet(how) {
   if (!SHEET) return;
-  const s = SHEET; SHEET = null; s.back.remove(); s.box.remove();
+  const s = SHEET; SHEET = null;
+  s.back.classList.add('scrim-out'); s.box.classList.add('sheet-out'); s.back.style.pointerEvents = s.box.style.pointerEvents = 'none';
+  setTimeout(() => { s.back.remove(); s.box.remove(); }, 270);   // 아래로 내려가며 닫힘
   dropLayer(s.layer, how);
   if (s.onClose) s.onClose();
 }
 let toastT = 0;
-function toast(t) {
+/** 알림. act·fn을 주면 오른쪽에 버튼 (예: 되돌리기) */
+function toast(t, act, fn) {
   let e = $('toast');
-  if (!e) { e = h('div', 'fixed left-1/2 -translate-x-1/2 bottom-24 z-50 max-w-[90%] px-4 py-2.5 rounded-2xl bg-toss-sel text-toss-sel-ink text-[13px] font-semibold shadow-lg text-center break-keep', null, { id: 'toast', role: 'status' }); document.body.append(e); }
-  e.textContent = t; e.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { e.hidden = true; }, 2600);
+  if (!e) { e = h('div', 'toast fixed left-1/2 -translate-x-1/2 bottom-24 z-50 max-w-[92%] px-4 py-2.5 rounded-2xl bg-toss-sel text-toss-sel-ink text-[13px] font-semibold shadow-lg break-keep flex items-center gap-3', null, { id: 'toast', role: 'status' }); document.body.append(e); }
+  e.replaceChildren(...[h('span', 'text-center flex-1', t), act ? btn('shrink-0 px-2.5 py-1 rounded-xl bg-white/15 text-[13px] font-bold', act, () => { e.hidden = true; fn(); }) : null].filter(Boolean));
+  e.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { e.hidden = true; }, act ? 5000 : 2600);
 }
 function copy(t, ok) { (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast(ok || '복사했어요'), () => toast('복사 실패 — 길게 눌러 직접 복사')); }
 

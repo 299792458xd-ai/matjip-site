@@ -64,11 +64,11 @@ function tripPick(r) {
   const others = trips().filter(t => t !== draft() && (t.stops.length || t.name));
   if (!others.length) return tripToggle(draft(), r);
   const k = keyOf(r), status = t => t.go ? '여행 중' : (t.date || '') >= today() ? '예정' : '지난 여행';
-  sheet('어느 여행에 담을까요?', '맛집 카드 · 여행 +', [
+  sheet('어느 여행에 담을까요?', null, [
     h('div', 'flex flex-col gap-2', [draft()].concat(others).slice(0, 8).map(t => {
       const has = inTrip(t, k);
       return btn('w-full p-3.5 rounded-2xl flex items-center justify-between gap-2 ' + (has ? 'bg-toss-blue-soft text-toss-bluet' : 'bg-toss-fill text-toss-ink'), [
-        h('div', 'text-left min-w-0', [h('p', 'text-[15px] font-bold truncate', t.name || '이름 없는 여행'), h('p', 'text-[12px] ' + (has ? 'font-medium' : 'text-toss-muted'), `${status(t)} · ${dotDate(t.date)} · 장소 ${t.stops.length}곳`)]),
+        h('div', 'text-left min-w-0', [h('p', 'text-[15px] font-bold truncate', t.name || '새 여행'), h('p', 'text-[12px] ' + (has ? 'font-medium' : 'text-toss-muted'), `${status(t)} · ${dotDate(t.date)} · 장소 ${t.stops.length}곳`)]),
         h('span', 'h-7 px-2.5 rounded-xl text-[12px] font-bold inline-flex items-center justify-center shrink-0 ' + (has ? 'bg-toss-card text-toss-bluet' : 'bg-toss-blue text-white'), has ? '포함됨 · 빼기' : '+ 담기')
       ], () => { closeSheet(); tripToggle(t, r); });
     })),
@@ -99,35 +99,67 @@ function sameAddr(a, b) {
   return com.length >= 3 && com.some(x => /\d/.test(x));
 }
 /** 바뀌면: 결과 지우고 저장, 여행 탭이 보이면 3.5초 뒤 다시 계산 */
-function changed(t, recalc) {
+function changed(t, recalc, why) {
   t = t || draft(); t.result = null; saveDraft();
-  if (t === draft() && recalc) { T.pending = true; clearTimeout(T.timer); T.timer = setTimeout(() => { T.pending = false; if (S.view === 'trip') calc(); }, RECALC_MS); }
+  if (t === draft() && recalc) { T.why = why || '순서 변경됨'; T.pending = true; clearTimeout(T.timer); T.timer = setTimeout(() => { T.pending = false; if (S.view === 'trip') calc(); }, RECALC_MS); }
+}
+
+const dayLabel = ds => ds ? `${+ds.slice(5, 7)}.${+ds.slice(8, 10)}(${DAYS[new Date(ds + 'T12:00:00+09:00').getDay()]})` : '날짜 없음';
+/** 직선 60km 넘는 이웃 구간 (서울↔대전 같은 실수 잡기) */
+function farLegs(d) {
+  const out = [], pts = d.stops.map(withGeo).filter(s => isFinite(s.x) && isFinite(s.y) && s.x && s.y);
+  for (let i = 1; i < pts.length; i++) { const k = geoKm([pts[i - 1].y, pts[i - 1].x], [pts[i].y, pts[i].x]); if (k > 60) out.push([pts[i - 1], pts[i], k]); }
+  return out;
+}
+/** 코스에서 빼기 (되돌리기 가능) */
+function removeStop(d, i) {
+  const [s] = d.stops.splice(i, 1); changed(d, true, '장소 빠짐'); drawTrip();
+  toast(`'${s.name}' 뺐어요`, '되돌리기', () => { d.stops.splice(i, 0, s); changed(d, true, '장소 다시 넣음'); drawTrip(); });
 }
 
 /* ───── 영업시간 검사 (시트 [영업시간]·[정기휴무] 글자 그대로 읽음) ───── */
 const hm = (h_, m) => +h_ * 60 + +m;
 const clock = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const RANGE = /(\d{1,2}):(\d{2})\s*[-~]\s*(?:다음\s*날\s*|익일\s*)?(\d{1,2}):(\d{2})/g;
+function ranges_(t) { return [...String(t).matchAll(RANGE)].map(m => { const a = hm(m[1], m[2]); let b = hm(m[3], m[4]); if (b <= a) b += 1440; return [a, b]; }); }
+/** 그날 영업 구간. 예: '월 11:20-22:00, 브레이크 14:30-17:00, 라스트오더 21:20' → 11:20-14:30, 17:00-22:00 */
 function dayInfo(s, dateStr) {
   const day = DAYS[new Date(dateStr + 'T12:00:00+09:00').getDay()];
   if (s.closed && (new RegExp(day + '요일').test(s.closed) || String(s.closed).split(/[,\s]+/).includes(day))) return { off: true };
   if (!s.hours) return null;
   const seg_ = s.hours.split('|')[0].split(';').map(x => x.trim()).find(x => x.startsWith(day + ' '));
   if (!seg_) return null;
-  const ranges = [...seg_.matchAll(/(\d{1,2}):(\d{2})\s*[-~]\s*(\d{1,2}):(\d{2})/g)].map(m => { const a = hm(m[1], m[2]); let b = hm(m[3], m[4]); if (b <= a) b += 1440; return [a, b]; });
-  const lo = seg_.match(/라스트\s*오더\s*(\d{1,2}):(\d{2})/);
-  if (!ranges.length) return /휴무|휴업/.test(seg_) ? { off: true } : null;
-  return { ranges, last: lo ? hm(lo[1], lo[2]) : null };
+  let open = [], brk = [], last = null;
+  for (const part of seg_.slice(day.length).split(',')) {
+    const lo = part.match(/라스트\s*오더\s*(\d{1,2}):(\d{2})/);
+    if (lo) { last = hm(lo[1], lo[2]); continue; }
+    (/브레이크|휴게|쉬는/.test(part) ? brk : open).push(...ranges_(part));
+  }
+  if (!open.length) return /휴무|휴업/.test(seg_) ? { off: true } : null;
+  for (const [x, y] of brk) open = open.flatMap(([a, b]) => x >= b || y <= a ? [[a, b]] : [[a, x], [y, b]].filter(([p, q]) => q > p));
+  if (last != null && open.length && last < open[0][0]) last += 1440;   // 라스트오더 00:30 같은 자정 넘김
+  return { ranges: open, breaks: brk, last };
 }
+/** 도착 시각 기준 경고 [글자, 기다릴 분] — 시각이 없으면(도보·대중교통) 휴무만 */
 function warnings(s, arrive, dateStr) {
-  if (!arrive || s.kind === '숙소' || s.kind === '주차') return [];
-  const info = dayInfo(s, dateStr), a = hm(...arrive.slice(11).split(':')), l = a + (+s.stay || 0);
+  if (s.kind === '숙소' || s.kind === '주차') return [];
+  const info = dayInfo(s, dateStr);
   if (!info) return [];
   if (info.off) return [['그날 휴무']];
-  const r = info.ranges.find(([x, y]) => a >= x && a < y);
-  if (!r) { const next = info.ranges.map(([x]) => x).filter(x => x > a).sort((p, q) => p - q)[0]; return [[`도착 ${clock(a)} — 영업시간 아님 (${info.ranges.map(([x, y]) => clock(x) + '-' + clock(y)).join(', ')})`, next != null ? next - a : null]]; }
+  if (!arrive) return [];
+  let a = hm(...arrive.slice(11).split(':'));
+  const inR = x => info.ranges.find(([p, q]) => x >= p && x < q);
+  let r = inR(a); if (!r && inR(a + 1440)) { a += 1440; r = inR(a); }
+  const l = a + (+s.stay || 0);
+  if (!r) {
+    const br = info.breaks.find(([p, q]) => a >= p && a < q);
+    const next = info.ranges.map(([x]) => x).filter(x => x > a).sort((p, q) => p - q)[0];
+    const what = br ? `브레이크타임 (${clock(br[0])}-${clock(br[1])})` : `영업시간 아님 (${info.ranges.map(([x, y]) => clock(x) + '-' + clock(y)).join(', ')})`;
+    return [[`도착 ${clock(a)} — ${what}`, next != null ? next - a : null]];
+  }
   const w = [];
   if (info.last != null && a > info.last) w.push([`라스트오더 ${clock(info.last)} 지남`]);
-  if (l > r[1]) w.push([`머무는 중 마감 ${clock(r[1])}`]);
+  if (l > r[1]) w.push([`머무는 중 ${info.breaks.some(([p]) => p === r[1]) ? '브레이크' : '마감'} ${clock(r[1])}`]);
   return w;
 }
 
@@ -224,37 +256,70 @@ function moveStop(from, to) { const d = draft(), [m] = d.stops.splice(from, 1); 
 /* ───── 여행 중 ───── */
 const hhmm = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(11, 16);
 function stopTime(i) { const r = draft().result; return r && r.times && r.times[(r.start ? 1 : 0) + i]; }
-function setDone(s, v) { const g = draft().go; g.last = g.last || []; if (v) { g.done[s.key] = v; g.last.push(s.key); } else delete g.done[s.key]; g.ask = v === 'done' ? s.key : null; saveDraft(); drawTrip(); }
+function setDone(s, v) { const g = draft().go; g.last = g.last || []; if (v) { g.done[s.key] = v; g.last.push(s.key); } else delete g.done[s.key]; g.ask = null; saveDraft(); drawTrip(); }
 function rowOfStop(s) {
   const k = s.from || (s.ext ? '' : s.key); if (!k) return null;
   return [S.data.db, S.data.yt, S.data.etc].map(l => (l || []).find(r => keyOf(r) === k)).find(Boolean) || null;
 }
+/** 여행 중 카드 (Stitch v2_5): 체크 → 그 자리에 기록 패널 → 저장/나중에 → 다음 장소로 넘어감 */
 function focusCard() {
   const d = draft(), g = d.go, n = d.stops.length, cnt = d.stops.filter(s => g.done[s.key]).length;
   const i = d.stops.findIndex(s => !g.done[s.key]), s = d.stops[i];
-  const ask = g.ask && d.stops.find(x => x.key === g.ask), askRow = ask && rowOfStop(ask);
-  const bar = h('div', 'h-full rounded-full bg-toss-blue'); bar.style.width = Math.round(100 * cnt / Math.max(1, n)) + '%';
+  const pct = Math.round(100 * cnt / Math.max(1, n)), from = T.barFrom != null ? T.barFrom : pct; T.barFrom = null;
+  const bar = h('div', 'bar-fill h-full rounded-full bg-toss-blue'); bar.style.width = from + '%';
+  if (from !== pct) requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.width = pct + '%'; }));
   const t = s && stopTime(i), legIn = s && d.result && d.result.legs[(d.result.start ? 0 : -1) + i];
+  const row = s && rowOfStop(s), recOpen = s && g.rec === s.key;
+  const body = h('div', 'stop-swap flex flex-col gap-3.5' + (T.swapIn ? ' swapping' : ''));
+  if (T.swapIn) { T.swapIn = false; requestAnimationFrame(() => requestAnimationFrame(() => body.classList.remove('swapping'))); }
+  /** 다음 장소로: 지금 내용이 왼쪽으로 살짝 사라지고, 다음 장소가 들어옴 */
+  const advance = v => { g.rec = null; T.recDraft = null; T.barFrom = pct; body.classList.add('swapping'); setTimeout(() => { T.swapIn = true; setDone(s, v); }, 190); };
+  const check = () => {
+    if (!s) return;
+    if (row && !V.list.some(v => v.key === keyOf(row) && v.date === today() && v.kind === '방문')) { g.rec = s.key; T.recFresh = true; saveDraft(); drawTrip(); }
+    else advance('done');
+  };
+  let panel = null;
+  if (recOpen) {
+    const rec = T.recDraft && T.recDraft.key === s.key ? T.recDraft : (T.recDraft = { key: s.key, rate: 0, memo: '' });   // 다시 그려져도 입력 유지
+    const val = h('span', 'text-[13px] font-bold text-toss-bluet tabular-nums shrink-0', rec.rate ? `${rec.rate.toFixed(1)} / 5` : '안 매김');
+    const paw = pawPicker(rec.rate, v => { rec.rate = v; val.textContent = v ? `${v.toFixed(1)} / 5` : '안 매김'; }, 22);
+    const memo = h('input', 'w-full h-10 rounded-xl bg-toss-fill border-0 px-3 text-[13px] text-toss-ink placeholder:text-toss-muted', null, { type: 'text', placeholder: '한줄 메모 남기기 (선택)', maxlength: '200', value: rec.memo, on: { input: e => { rec.memo = e.target.value; } } });
+    const save = btn('min-h-10 px-2 rounded-xl bg-toss-blue text-white text-[13px] font-bold whitespace-nowrap', '저장하고 다음으로', async () => {
+      save.disabled = true;
+      await saveVisit({ id: vid(), date: today(), key: keyOf(row), name: fullName(row), tab: TABN[tabOf(row)], who: '', kind: '방문', time: hhmm(), menu: '', memo: memo.value.trim(), again: '', rate: rec.rate ? String(rec.rate) : '' });
+      toast('방문 기록 저장 · 누구랑·만족도는 상세에서 고칠 수 있어요'); advance('done');
+    });
+    panel = h('div', 'acc' + (T.recFresh ? ' shut' : ''), h('div', '', h('div', 'bg-toss-card rounded-2xl p-4 flex flex-col gap-3 shadow-sm border border-toss-blue/25', [
+      h('div', 'flex items-center justify-between gap-2', [
+        h('div', 'flex items-center gap-1.5 min-w-0', [h('span', 'w-5 h-5 rounded-full bg-toss-green-soft text-toss-green inline-flex items-center justify-center shrink-0', ic('check', 'text-[14px]')), h('span', 'text-[13px] font-bold text-toss-ink truncate', s.name + ' · 방문 기록')]),
+        val]),
+      paw.box, memo,
+      h('div', 'grid grid-cols-2 gap-2', [btn('min-h-10 px-2 rounded-xl bg-toss-fill text-toss-body text-[13px] font-semibold whitespace-nowrap', '나중에 · 다음으로', () => advance('done')), save])
+    ])));
+    if (T.recFresh) { T.recFresh = false; requestAnimationFrame(() => requestAnimationFrame(() => panel.classList.remove('shut'))); }
+  }
+  body.append(...[
+    s ? h('div', 'flex items-center justify-between gap-2', [
+      h('div', 'flex items-center gap-3 min-w-0', [h('div', 'w-12 h-12 rounded-2xl bg-toss-card text-toss-bluet flex items-center justify-center shrink-0 shadow-sm', ic(look(s.kind)[0], 'text-[26px]')),
+        h('div', 'min-w-0', [h('h2', 'text-[19px] font-bold text-toss-ink break-keep', s.name), h('p', 'text-[13px] text-toss-body mt-0.5', join(s.kind, legIn && legIn.ok ? `차로 ${legIn.min}분 거리` : '', s.parkText))])]),
+      btn('min-h-10 px-3.5 rounded-2xl bg-toss-card text-toss-bluet text-[14px] font-bold inline-flex items-center gap-1 shrink-0 shadow-sm', [ic('directions', 'text-[18px]'), h('span', '', '길찾기')], () => openUrl(routeUrl(withGeo(s), d.mode)))])
+      : h('p', 'text-[15px] font-bold text-toss-ink', '모든 일정을 마쳤어요'),
+    s ? (() => { const w = warnings(s, t && t.arrive, d.date), di = dayInfo(s, d.date); return w.length || di ? h('p', 'text-[13px] font-semibold ' + (w.length ? 'text-toss-red' : 'text-toss-body'), w.length ? w.map(x => x[0]).join(' · ') : di.off ? '오늘 휴무' : '영업 ' + di.ranges.map(r => clock(r[0]) + '–' + clock(r[1])).join(', ') + (di.last != null ? ` · 라스트오더 ${clock(di.last)}` : '')) : null; })() : null,
+    h('div', 'grid grid-cols-3 gap-2 pt-0.5', [
+      btn('min-h-11 rounded-2xl text-[14px] font-bold inline-flex items-center justify-center gap-1 ' + (recOpen ? 'bg-toss-act text-toss-act-ink border border-toss-act-line' : 'bg-toss-blue text-white'), [ic('check', 'text-[18px]'), h('span', '', recOpen ? '체크함' : '체크')], check, { disabled: !s || recOpen }),
+      btn('min-h-11 rounded-2xl bg-toss-card text-toss-body text-[14px] font-semibold', '건너뛰기', () => s && advance('skip'), { disabled: !s }),
+      btn('min-h-11 rounded-2xl bg-toss-card text-toss-body text-[14px] font-semibold', '되돌리기', () => {
+        if (g.rec) { g.rec = null; saveDraft(); return drawTrip(); }
+        const k = (g.last || []).pop(); if (!k) return toast('되돌릴 게 없어요'); delete g.done[k]; T.barFrom = pct; saveDraft(); drawTrip(); })]),
+    panel].filter(Boolean));
   return h('section', 'bg-toss-focus rounded-3xl p-5 flex flex-col gap-3.5 border-[2.5px] border-toss-blue shadow-sm', [
     h('div', 'flex flex-col gap-2', [
       h('div', 'flex items-center justify-between', [
         h('span', 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-toss-blue text-white text-[12px] font-bold', [h('span', 'w-1.5 h-1.5 rounded-full bg-white animate-pulse'), h('span', '', s ? `여행 중 · ${i + 1} / ${n}번째 장소` : `여행 중 · ${n}곳 다 마침`)]),
         t && t.arrive ? h('span', 'text-[13px] font-bold text-toss-bluet tabular-nums', '도착 예정 ' + t.arrive.slice(11)) : null]),
       h('div', 'w-full h-1.5 rounded-full bg-toss-blue/15 overflow-hidden', bar)]),
-    s ? h('div', 'flex items-center justify-between gap-2', [
-      h('div', 'flex items-center gap-3 min-w-0', [h('div', 'w-12 h-12 rounded-2xl bg-toss-card text-toss-bluet flex items-center justify-center shrink-0 shadow-sm', ic(look(s.kind)[0], 'text-[26px]')),
-        h('div', 'min-w-0', [h('h2', 'text-[19px] font-bold text-toss-ink break-keep', s.name), h('p', 'text-[13px] text-toss-body mt-0.5', join(s.kind, legIn && legIn.ok ? `차로 ${legIn.min}분 거리` : '', s.parkText))])]),
-      btn('min-h-10 px-3.5 rounded-2xl bg-toss-card text-toss-bluet text-[14px] font-bold inline-flex items-center gap-1 shrink-0 shadow-sm', [ic('directions', 'text-[18px]'), h('span', '', '길찾기')], () => openUrl(routeUrl(withGeo(s), d.mode)))])
-      : h('p', 'text-[15px] font-bold text-toss-ink', '모든 일정을 마쳤어요'),
-    s ? (() => { const w = t ? warnings(s, t.arrive, d.date) : [], di = dayInfo(s, d.date); return w.length || di ? h('p', 'text-[13px] font-semibold ' + (w.length ? 'text-toss-red' : 'text-toss-body'), w.length ? w.map(x => x[0]).join(' · ') : di.off ? '오늘 휴무' : '영업 ' + di.ranges.map(r => clock(r[0]) + '–' + clock(r[1])).join(', ') + (di.last != null ? ` · 라스트오더 ${clock(di.last)}` : '')) : null; })() : null,
-    h('div', 'grid grid-cols-3 gap-2 pt-0.5', [
-      btn('min-h-11 rounded-2xl bg-toss-blue text-white text-[14px] font-bold inline-flex items-center justify-center gap-1', [ic('check', 'text-[18px]'), h('span', '', '체크')], () => s && setDone(s, 'done'), { disabled: !s }),
-      btn('min-h-11 rounded-2xl bg-toss-card text-toss-body text-[14px] font-semibold', '건너뛰기', () => s && setDone(s, 'skip'), { disabled: !s }),
-      btn('min-h-11 rounded-2xl bg-toss-card text-toss-body text-[14px] font-semibold', '되돌리기', () => { const k = (g.last || []).pop(); if (!k) return toast('되돌릴 게 없어요'); delete g.done[k]; g.ask = null; saveDraft(); drawTrip(); })]),
-    askRow && !V.list.some(v => v.key === keyOf(askRow) && v.date === today() && v.kind === '방문') ? h('div', 'bg-toss-card rounded-2xl p-3.5 flex items-center justify-between gap-2 shadow-sm', [
-      h('span', 'text-[13px] font-bold text-toss-ink break-keep', `${ask.name} — 방문 기록에 남길까요?`),
-      h('div', 'flex items-center gap-1.5 shrink-0', [btn('px-3 py-1.5 rounded-xl bg-toss-fill text-toss-muted text-[12px] font-semibold', '나중에', () => { g.ask = null; saveDraft(); drawTrip(); }),
-        btn('px-3 py-1.5 rounded-xl bg-toss-blue text-white text-[12px] font-bold', '기록하기', () => visitSheet(askRow, null, 'quick', () => { g.ask = null; saveDraft(); drawTrip(); }))])]) : null
+    body
   ]);
 }
 
@@ -272,7 +337,7 @@ function legLine(l, mode) {
 function stopCard(s, i) {
   const d = draft(), r = d.result, [icon, box, ink] = look(s.kind), t = stopTime(i), gs = d.go && d.go.done[s.key];
   const near = r && r.parking && r.parking[(r.start ? 1 : 0) + i];
-  const w = t ? warnings(s, t.arrive, d.date) : [];
+  const w = warnings(s, t && t.arrive, d.date);
   const bottomLeft = s.kind === '주차' ? h('span', 'inline-flex items-center gap-1 text-[13px] font-bold text-toss-green tabular-nums', [ic('local_parking', 'text-[18px]'), h('span', '', s.fee || '주차장')])
     : s.kind === '숙소' ? h('span', 'inline-flex items-center gap-1 text-[13px] font-semibold text-toss-ink tabular-nums', [ic('schedule', 'text-[18px] text-toss-purple'), h('span', '', t && t.arrive ? '도착 ' + t.arrive.slice(11) : '체크인')])
     : s.rate ? h('span', 'inline-flex items-center gap-1 text-[13px] font-semibold text-toss-ink tabular-nums', [ic('star-f', 'text-[18px] text-toss-star'), h('span', '', s.rate)])
@@ -294,7 +359,7 @@ function stopCard(s, i) {
         ])
       ]),
       btn('view-only min-h-10 min-w-10 rounded-2xl bg-toss-fill text-toss-body inline-flex items-center justify-center shrink-0', ic('more_horiz', 'text-[22px]'), () => stopSheet(s, i), { 'aria-label': s.name + ' 메뉴', hidden: T.edit }),
-      btn('edit-only min-h-10 min-w-10 rounded-xl bg-toss-fill text-toss-muted inline-flex items-center justify-center shrink-0', ic('delete', 'text-[23px]'), () => { d.stops.splice(i, 1); changed(d, true); drawTrip(); }, { 'aria-label': s.name + ' 삭제', hidden: !T.edit })
+      btn('edit-only min-h-10 min-w-10 rounded-xl bg-toss-fill text-toss-muted inline-flex items-center justify-center shrink-0', ic('delete', 'text-[23px]'), () => removeStop(d, i), { 'aria-label': s.name + ' 삭제', hidden: !T.edit })
     ]),
     w.length ? h('p', 'text-[13px] font-semibold text-toss-red break-keep', w.map(x => x[0]).join(' · ')) : null,
     near && near.length && s.park !== 'shop' ? h('p', 'text-[12px] text-toss-body break-keep', '근처 주차장 · ' + near.slice(0, 2).map(q => join(q.name + ' ' + q.dist + 'm', q.fee)).join(' / ')) : null,
@@ -334,7 +399,7 @@ function drawTrip() {
     h('div', 'grid grid-cols-3 gap-1 p-1 rounded-2xl bg-toss-fill', MODES.map(([v, t, i]) => {
       const on = d.mode === v;
       return btn('min-h-9 rounded-xl text-[13px] inline-flex items-center justify-center gap-1 ' + (on ? 'bg-toss-card text-toss-ink font-bold shadow-sm' : 'text-toss-muted font-semibold'), [ic(i, 'text-[16px] ' + (on ? 'text-toss-bluet' : '')), h('span', '', t)],
-        () => { d.mode = v; changed(d, true); drawTrip(); if (v !== 'car') toast('도보·대중교통은 시간 계산 없이 길찾기만 그 수단으로 열려요'); }, { 'aria-pressed': String(on) });
+        () => { if (d.mode === v) return; d.mode = v; changed(d, true, '이동 수단 바뀜'); drawTrip(); if (v !== 'car') toast('도보·대중교통은 시간 계산 없이 길찾기만 그 수단으로 열려요'); }, { 'aria-pressed': String(on) });
     })),
     h('label', 'flex items-center gap-2.5 bg-toss-fill rounded-2xl px-4 min-h-12', [ic('search', 'text-[20px] text-toss-muted'), q]),
     h('div', 'grid grid-cols-5 gap-1.5', CHIPS.map(([t, i, c, code]) => btn('h-9 px-1.5 rounded-full bg-toss-fill text-toss-ink text-[12px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap', [ic(i, 'text-[15px] ' + c), h('span', '', t)],
@@ -350,17 +415,19 @@ function drawTrip() {
     const first = r && r.times && r.times[0];
     main.append(h('div', 'flex items-center justify-between gap-2 px-1 pt-1 tabular-nums', [
       h('p', 'text-[12.5px] font-semibold text-toss-body inline-flex items-center gap-1 min-w-0 whitespace-nowrap', [ic(MODES.find(m => m[0] === d.mode)[2], 'text-[16px]'),
-        h('span', 'truncate', join('전체 코스', `${(first && (r.start ? first.leave : first.arrive) || '').slice(11) || d.time} 출발`, tot ? '이동 ' + fmtMin(tot) : ''))]),
+        h('span', 'truncate', join(dayLabel(d.date), `${(first && (r.start ? first.leave : first.arrive) || '').slice(11) || d.time} 출발`, tot ? '이동 ' + fmtMin(tot) : ''))]),
       h('div', 'flex items-center gap-1.5 shrink-0', [editBtn(), btn('text-[13px] font-bold text-toss-bluet inline-flex items-center gap-0.5 shrink-0', [ic('route', 'text-[16px]'), h('span', '', '최적화')], autoOrder, { disabled: n < 2 })])]));
+    const far = farLegs(d);
+    if (far.length) main.append(h('p', 'px-1 text-[13px] font-semibold text-toss-red break-keep inline-flex items-start gap-1', [ic('info', 'text-[16px] shrink-0 mt-px'), h('span', '', '멀리 떨어진 구간 · ' + far.map(([p, q, k]) => `${p.name} → ${q.name} ${Math.round(k)}km`).join(', ') + ' — 하루 코스가 맞는지 확인')]));
     const busy = T.busy || T.pending;
     main.append(h('div', 'flex items-center justify-between px-1 gap-2', [
-      busy ? h('div', 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-toss-card text-[12px] font-semibold text-toss-body shadow-sm', [h('span', 'w-3.5 h-3.5 rounded-full border-2 border-toss-line border-t-toss-blue animate-spin inline-block'), h('span', '', T.pending ? '순서 변경됨 · 곧 다시 계산해요' : '시간·경로 다시 계산 중...')])
+      busy ? h('div', 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-toss-card text-[12px] font-semibold text-toss-body shadow-sm', [h('span', 'w-3.5 h-3.5 rounded-full border-2 border-toss-line border-t-toss-blue animate-spin inline-block'), h('span', '', T.pending ? (T.why || '바뀐 내용') + ' · 곧 다시 계산해요' : '시간·경로 다시 계산 중...')])
         : T.msg ? h('span', 'text-[12px] font-semibold text-toss-red break-keep', T.msg)
         : !r ? btn('inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-toss-card text-[12px] font-bold text-toss-bluet shadow-sm', [ic('refresh', 'text-[15px]'), h('span', '', '시간 계산')], calc) : h('span'),
       h('span', 'text-[12px] text-toss-muted font-medium shrink-0', '꾹 눌러서 순서 이동')]));
-    if (r && !d.go && r.times && r.times.length) main.append(btn('w-full min-h-12 rounded-2xl bg-toss-blue text-white text-[15px] font-bold inline-flex items-center justify-center gap-1.5', [ic('near_me', 'text-[18px]'), h('span', '', '여행 시작')], () => { d.go = { done: {}, ask: null, last: [] }; saveDraft(); drawTrip(); window.scrollTo(0, 0); }));
+    if (r && !d.go && (r.mode !== 'car' || (r.times && r.times.length))) main.append(btn('w-full min-h-12 rounded-2xl bg-toss-blue text-white text-[15px] font-bold inline-flex items-center justify-center gap-1.5', [ic('near_me', 'text-[18px]'), h('span', '', '여행 시작')], () => { d.go = { done: {}, ask: null, last: [] }; saveDraft(); drawTrip(); window.scrollTo(0, 0); }));
     const box = h('div', 'flex flex-col gap-3', null, { id: 'tStops' });
-    if (r && r.start) box.append(h('div', 'flex items-center gap-2 px-5 text-[13px] font-bold text-toss-ink', [ic('near_me', 'text-[18px] text-toss-bluet'), h('span', '', '내 위치에서 출발' + (r.times && r.times[0] ? ' ' + r.times[0].leave.slice(11) : ''))]), legs[0] ? legLine(legs[0], r.mode) : null);
+    if (r && r.start) box.append(h('div', 'flex items-center gap-2 px-5 text-[13px] font-bold text-toss-ink', [ic('near_me', 'text-[18px] text-toss-bluet'), h('span', '', '내 위치에서 출발' + (r.times && r.times[0] ? ' ' + r.times[0].leave.slice(11) : ''))]), legs[0] ? legLine(legs[0], r.mode) : '');
     d.stops.forEach((s, i) => {
       box.append(stopCard(s, i));
       const l = r && legs[(r.start ? 1 : 0) + i];
@@ -368,7 +435,10 @@ function drawTrip() {
     });
     dragSort(box, moveStop);
     main.append(box);
-    if (d.go) main.append(btn('w-full min-h-11 rounded-2xl bg-toss-fill text-toss-body text-[14px] font-bold', '여행 끝내기', () => { d.go = null; saveDraft(); drawTrip(); }));
+    if (d.go) main.append(btn('w-full min-h-11 rounded-2xl bg-toss-fill text-toss-body text-[14px] font-bold', T.endArm > Date.now() - 4000 ? '한 번 더 누르면 끝내요 (체크 기록 지워짐)' : '여행 끝내기', () => {
+      if (!(T.endArm > Date.now() - 4000)) { T.endArm = Date.now(); return drawTrip(); }
+      const go = d.go; T.endArm = 0; d.go = null; saveDraft(); drawTrip(); toast('여행을 끝냈어요', '되돌리기', () => { d.go = go; saveDraft(); drawTrip(); });
+    }));
     main.append(h('div', 'grid grid-cols-2 gap-2.5', [
       btn('min-h-12 px-4 rounded-2xl bg-toss-card text-toss-ink text-[15px] font-bold inline-flex items-center justify-center gap-1.5', [ic('content_copy', 'text-[18px] text-toss-bluet'), h('span', '', '일정 요약 복사')], () => copy(asText(), '일정을 복사했어요')),
       btn('min-h-12 px-4 rounded-2xl bg-toss-blue text-white text-[15px] font-bold inline-flex items-center justify-center gap-1.5', [ic('edit_note', 'text-[18px]'), h('span', '', '프롬프트 작성')], promptSheet)]));
@@ -380,28 +450,29 @@ function drawTrip() {
 /* ───── 시트들 ───── */
 function tripsSheet() {
   const status = t => t.go ? ['여행 중', 'bg-toss-blue text-white'] : (t.date || '') >= today() ? ['예정', 'bg-toss-card text-toss-body'] : ['완료', 'bg-toss-card text-toss-muted'];
-  const dev = trips().filter(t => t.stops.length || t.name || t === draft());
+  const dev = trips().filter(t => t.stops.length || t.name);
   const rows = dev.map(t => {
     const cur = t === draft(), [st, sc] = status(t);
     return btn('w-full p-3.5 rounded-2xl flex items-center justify-between gap-2 ' + (cur ? 'bg-toss-blue-soft text-toss-bluet' : 'bg-toss-fill text-toss-ink'), [
-      h('div', 'text-left min-w-0', [h('p', 'text-[15px] font-bold truncate', t.name || '이름 없는 여행'), h('p', 'text-[12px] ' + (cur ? 'font-medium' : 'text-toss-muted'), `${dotDate(t.date)} · 장소 ${t.stops.length}곳`)]),
+      h('div', 'text-left min-w-0', [h('p', 'text-[15px] font-bold truncate', t.name || '새 여행'), h('p', 'text-[12px] ' + (cur ? 'font-medium' : 'text-toss-muted'), `${dotDate(t.date)} · 장소 ${t.stops.length}곳`)]),
       h('span', `h-7 px-2.5 rounded-xl ${sc} text-[12px] font-bold inline-flex items-center justify-center shrink-0`, st)], () => { useTrip(t); closeSheet(); drawTrip(); });
   });
-  const body = [h('div', 'flex flex-col gap-2', rows)];
+  const body = [rows.length ? h('div', 'flex flex-col gap-2', rows) : h('p', 'text-[13px] text-toss-muted', '이 기기에 저장된 여행이 없어요')];
   if (S.role === 'w') {
     body.push(h('p', 'text-[12px] font-bold text-toss-muted pt-1', '시트 [여행] 탭'));
     body.push(T.sheet.length ? h('div', 'flex flex-col gap-2', T.sheet.map(t => btn('w-full p-3.5 rounded-2xl bg-toss-fill text-toss-ink flex items-center justify-between gap-2', [
-      h('div', 'text-left min-w-0', [h('p', 'text-[15px] font-bold truncate', t.name || '이름 없는 여행'), h('p', 'text-[12px] text-toss-muted', `${dotDate(t.date)} · 장소 ${t.stops.filter(s => s.kind !== '출발').length}곳`)]),
+      h('div', 'text-left min-w-0', [h('p', 'text-[15px] font-bold truncate', t.name || '새 여행'), h('p', 'text-[12px] text-toss-muted', `${dotDate(t.date)} · 장소 ${t.stops.filter(s => s.kind !== '출발').length}곳`)]),
       h('span', 'h-7 px-2.5 rounded-xl bg-toss-card text-toss-body text-[12px] font-bold inline-flex items-center justify-center shrink-0', '열기')], () => { const x = fromSheet(t), had = trips().find(y => y.id === x.id); useTrip(had ? Object.assign(had, x) : x); closeSheet(); drawTrip(); }))) : h('p', 'text-[13px] text-toss-muted', '없어요'));
     body.push(btn('w-full min-h-11 rounded-2xl bg-toss-blue-soft text-toss-bluet text-[14px] font-bold inline-flex items-center justify-center gap-1.5', [ic('sync', 'text-[18px]'), h('span', '', '지금 여행 시트에 저장')], saveSheet));
   } else body.push(h('p', 'text-[12px] text-toss-muted', '가족 모드 · 여행은 이 폰에만 저장돼요'));
-  let armed = 0;
-  const del = btn('w-full min-h-11 rounded-2xl bg-toss-red-soft text-toss-red text-[14px] font-bold', '지금 여행 지우기', () => {
-    if (Date.now() - armed > 4000) { armed = Date.now(); del.textContent = '한 번 더 누르면 이 기기에서 지워요'; return; }
-    const cur = draft(); T.list = trips().filter(t => t !== cur); lsW(CKEY, ''); saveDraft(); closeSheet(); drawTrip(); toast('지웠어요');
+  const cur = draft(), armed = () => T.delArm === cur.id && Date.now() - T.delAt < 4000;
+  const del = btn('w-full min-h-11 rounded-2xl bg-toss-red-soft text-toss-red text-[14px] font-bold', armed() ? '한 번 더 누르면 이 기기에서 지워요' : '지금 여행 지우기', () => {
+    if (!armed()) { T.delArm = cur.id; T.delAt = Date.now(); del.textContent = '한 번 더 누르면 이 기기에서 지워요'; return; }
+    T.delArm = null; const at = trips().indexOf(cur); T.list = trips().filter(t => t !== cur); lsW(CKEY, ''); saveDraft(); closeSheet(); drawTrip();
+    toast(`'${cur.name || '새 여행'}' 지웠어요`, '되돌리기', () => { trips().splice(Math.max(0, at), 0, cur); useTrip(cur); drawTrip(); });
   });
-  body.push(del);
-  sheet('내 여행 목록', `여행 상단 · ${draft().name || '새 여행'} ▾`, body);
+  if (cur.stops.length || cur.name) body.push(del);
+  sheet('내 여행 목록', null, body);
   if (S.role === 'w' && !T.sheetLoaded) loadSheet().then(() => { if (SHEET && SHEET.box.getAttribute('aria-label') === '내 여행 목록') tripsSheet(); });
 }
 function newTripSheet(r) {
@@ -411,7 +482,7 @@ function newTripSheet(r) {
   const mb = h('div');
   const drawM = () => mb.replaceChildren(seg(MODES.map(([v, t]) => [v, t]), mode, v => { mode = v; drawM(); }));
   drawM();
-  sheet('새 여행 만들기', '여행 상단 · + 버튼', [nm,
+  sheet('새 여행 만들기', null, [nm,
     h('label', 'bg-toss-fill rounded-2xl p-3 flex flex-col gap-0.5', [h('span', 'text-[12px] font-semibold text-toss-muted', '출발일'), dt]),
     h('div', 'flex flex-col gap-1.5', [h('span', 'text-[12px] font-semibold text-toss-muted', '기본 이동수단'), mb]),
     btn('w-full min-h-12 rounded-2xl bg-toss-blue text-white text-[15px] font-bold', '여행 만들기', () => {
@@ -433,34 +504,40 @@ function addSheet(q, kakaoFirst, at) {
     lk();
     return h('div', 'p-3.5 rounded-2xl bg-toss-fill flex items-center justify-between gap-2', [h('div', 'min-w-0', [h('p', 'text-[15px] font-bold text-toss-ink truncate', title), h('p', 'text-[12px] text-toss-muted truncate', sub)]), b]);
   };
+  let nameHit = false;   // 내 DB에 이름이 맞는 곳이 없으면 카카오 결과를 위로 (예: '경복궁')
   const kakao = async () => {
     const qq = inp.value.trim(); if (qq.length < 2) return toast('두 글자 이상 넣어 줘');
     res.querySelectorAll('.kk').forEach(x => x.remove());
-    const wait = h('p', 'kk text-[13px] text-toss-muted', '카카오에서 찾는 중…'); res.append(wait);
+    const kbox = h('div', 'kk flex flex-col gap-2'), wait = h('p', 'text-[13px] text-toss-muted', '카카오에서 찾는 중…'); kbox.append(wait);
+    if (nameHit) res.append(kbox); else res.prepend(kbox);
     try {
       const j = await api(S.conn, { act: 'search', q: qq }); wait.remove();
-      if (!j.places.length) return res.append(h('p', 'kk text-[13px] text-toss-muted', '카카오 검색 결과 없음'));
-      j.places.forEach(p => { const kind = KIND[p.code] || '기타'; const row = addRow(p.name, join('카카오', p.cat || kind, p.addr), { tab: 'ext', key: 'k:' + p.id, kind, label: p.cat || kind, name: p.name, x: +p.x, y: +p.y, addr: p.addr, hours: '', closed: '', ext: true, url: p.url, stay: kind === '숙소' ? 0 : STAY }); row.classList.add('kk'); res.append(row); });
+      if (!j.places.length) return kbox.append(h('p', 'text-[13px] text-toss-muted', '카카오 검색 결과 없음'));
+      j.places.forEach(p => { const kind = KIND[p.code] || '기타'; const row = addRow(p.name, join('카카오', p.cat || kind, p.addr), { tab: 'ext', key: 'k:' + p.id, kind, label: p.cat || kind, name: p.name, x: +p.x, y: +p.y, addr: p.addr, hours: '', closed: '', ext: true, url: p.url, stay: kind === '숙소' ? 0 : STAY }); kbox.append(row); });
     } catch (e) { wait.textContent = e.message === 'quota' ? '오늘 카카오 검색 한도를 다 썼어요' : '카카오 검색 실패'; }
   };
   const local = () => {
     res.replaceChildren();
     const qq = inp.value.trim();
-    if (qq) search(pool(), qq, TEXT_COLS).rows.slice(0, 6).forEach(r => res.append(addRow(fullName(r), join(isDb(r) ? '내 맛집 DB' : '유튜브', cultOf(r) || cafeOf(r), parkOf(r).t), { key: keyOf(r) }, r)));
+    const f = qq ? search(pool(), qq, TEXT_COLS) : { rows: [] }, named = f.rows.filter(r => f.nameHit && f.nameHit.has(r));
+    nameHit = named.length > 0;
+    if (qq) (nameHit ? named : f.rows).slice(0, nameHit ? 6 : 3).forEach(r => res.append(addRow(fullName(r), join(isDb(r) ? '내 맛집 DB' : '유튜브', cultOf(r) || cafeOf(r), parkOf(r).t), { key: keyOf(r) }, r)));
     res.append(h('div', 'p-3.5 rounded-2xl bg-toss-fill flex items-center justify-between gap-2', [h('div', 'min-w-0', [h('p', 'text-[15px] font-bold text-toss-ink', '지도에서 찾기'), h('p', 'text-[12px] text-toss-muted', '내 DB에 없는 곳은 카카오 검색으로 추가')]),
       btn('h-7 px-2.5 rounded-xl bg-toss-card text-toss-bluet text-[12px] font-bold inline-flex items-center justify-center shrink-0', '카카오 검색', kakao)]));
   };
-  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { local(); if (kakaoFirst) kakao(); } });
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { local(); if (kakaoFirst || !nameHit) kakao(); } });
   inp.addEventListener('input', local);
-  sheet('코스에 장소 추가', at != null ? `${at + 1}번째 자리에 넣기` : '여행 · 장소 검색', [h('div', 'flex items-center gap-2 bg-toss-fill rounded-2xl px-3.5 min-h-11', [ic('search', 'text-[18px] text-toss-muted'), inp]), res]);
-  local(); if (kakaoFirst && inp.value.trim()) kakao(); else setTimeout(() => inp.focus(), 50);
+  sheet('코스에 장소 추가', at != null ? `${at + 1}번째 자리에 넣기` : null, [h('div', 'flex items-center gap-2 bg-toss-fill rounded-2xl px-3.5 min-h-11', [ic('search', 'text-[18px] text-toss-muted'), inp]), res]);
+  local(); if ((kakaoFirst || !nameHit) && inp.value.trim().length >= 2) kakao(); else setTimeout(() => inp.focus(), 50);
 }
 const KIND = { FD6: '식당', CE7: '카페', AT4: '관광', CT1: '관광', AD5: '숙소', PK6: '주차' };
 /** 카테고리 칩: 마지막 장소(없으면 내 위치) 근처 1km를 카카오에서 */
 async function nearSheet(code, label) {
   const d = draft(), base = d.stops.length ? withGeo(d.stops[d.stops.length - 1]) : null;
   let p = base;
-  try { if (!p || !isFinite(p.x)) { await ensureGeo(d); p = d.stops.length ? d.stops[d.stops.length - 1] : await here(); } } catch (e) { return toast(e.message); }
+  try {
+    if (!p || !isFinite(p.x)) { if (!d.stops.length && !S.here) toast('코스가 비어서 내 위치 기준으로 찾는 중…'); await ensureGeo(d); p = d.stops.length ? d.stops[d.stops.length - 1] : await here(); }
+  } catch (e) { toast(e.message + ' — 이름으로 찾아볼게요'); return addSheet(label, true); }
   const res = h('div', 'flex flex-col gap-2', h('p', 'text-[13px] text-toss-muted', '카카오에서 찾는 중…'));
   sheet(`근처 ${label}`, `${p.name || '내 위치'} 기준 1km`, [res]);
   try {
@@ -483,13 +560,13 @@ function stopSheet(s, i) {
   const stay = h('input', 'w-20 min-h-10 rounded-xl bg-toss-card border-0 px-2 text-center text-[15px] font-bold text-toss-ink tabular-nums', null, { type: 'number', min: '0', max: '600', step: '10', value: String(s.stay), 'aria-label': '머무는 분' });
   const memo = h('input', 'w-full min-h-11 rounded-2xl bg-toss-fill border-0 px-3.5 text-[14px] text-toss-ink placeholder:text-toss-muted', null, { value: s.memo || '', maxlength: '60', placeholder: '메모 (예: 창가 자리 확인)' });
   const row = (icon, txt, f, red) => btn('w-full min-h-11 px-3.5 rounded-2xl flex items-center gap-2.5 ' + (red ? 'bg-toss-red-soft text-toss-red' : 'bg-toss-fill text-toss-ink'), [ic(icon, 'text-[20px] ' + (red ? '' : 'text-toss-body')), h('span', '', txt)], f);
-  sheet(s.name + (t && t.arrive ? ' · ' + t.arrive.slice(11) : ''), '코스 카드 · ⋯ 메뉴', [h('div', 'flex flex-col gap-1.5 text-[15px] font-semibold', [
+  sheet(s.name + (t && t.arrive ? ' · ' + t.arrive.slice(11) : ''), null, [h('div', 'flex flex-col gap-1.5 text-[15px] font-semibold', [
     h('div', 'w-full min-h-11 px-3.5 py-2 rounded-2xl bg-toss-fill text-toss-ink flex items-center justify-between gap-2.5', [h('span', 'inline-flex items-center gap-2.5', [ic('schedule', 'text-[20px] text-toss-body'), h('span', '', '머무는 시간')]), h('span', 'inline-flex items-center gap-1.5', [stay, h('span', 'text-[13px] text-toss-muted', '분')])]),
     h('div', 'flex items-center gap-2', [ic('edit_note', 'text-[20px] text-toss-body shrink-0 ml-3.5'), memo]),
     btn('w-full min-h-11 rounded-2xl bg-toss-blue text-white text-[14px] font-bold', '저장', () => { s.stay = Math.max(0, Math.min(600, +stay.value || 0)); s.memo = memo.value.trim(); closeSheet(); changed(d, true); drawTrip(); }),
     rowOfStop(s) ? row('info', '가게 상세 보기', () => { closeSheet('reuse'); openDetail(rowOfStop(s)); }) : null,
     row('swap_horiz', '다른 장소로 교체', () => { d.stops.splice(i, 1); changed(d); closeSheet('reuse'); addSheet('', false, i); }),
-    row('delete', '이번 코스에서 빼기', () => { d.stops.splice(i, 1); changed(d, true); closeSheet(); drawTrip(); }, true)
+    row('delete', '이번 코스에서 빼기', () => { removeStop(d, i); closeSheet(); }, true)
   ].filter(Boolean))]);
 }
 /** 프롬프트 + AI 고르기 (API 연결 없음 — 복사하고 그 사이트를 엶). 마지막 선택은 이 기기에 기억 */
