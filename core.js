@@ -3,7 +3,7 @@
    데이터는 이 파일에 없음. 맛집사이트.gs 웹 앱에서 열쇠로 받음.
    오프라인 저장(IndexedDB)은 '이 기기에 저장'을 켠 기기에서만, 열쇠가 막히거나 [지우기] 하면 같이 지움 */
 
-const VER = '1.2.0';   // 사이트 파일 버전
+const VER = '1.2.1';   // 사이트 파일 버전
 const SKEY = 'matjip.conn', PKEY = 'matjip.pending';
 const URL_OK = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]{20,}\/exec$/;
 const KEY_OK = /^[A-Za-z0-9_-]{43}$/;
@@ -313,12 +313,14 @@ function sheet(title, label, body, opt) {
   document.body.append(back, box);
   if (!layer) { layer = { close: how => closeSheet(how) }; pushLayer(layer); }
   SHEET = { back, box, layer, onClose: opt.onClose, center: !!opt.center };
+  document.documentElement.style.overflow = 'hidden';   // 창 뒤 화면이 같이 스크롤되지 않게
   return box;
 }
 /** how: 'pop'(뒤로 버튼으로 닫힘) · 'reuse'(바로 다른 화면·시트를 열 때) · 비움(그냥 닫기) */
 function closeSheet(how) {
   if (!SHEET) return;
   const s = SHEET; SHEET = null;
+  document.documentElement.style.overflow = '';
   s.back.classList.add('scrim-out'); s.box.classList.add(s.center ? 'scrim-out' : 'sheet-out'); s.back.style.pointerEvents = s.box.style.pointerEvents = 'none';
   setTimeout(() => { s.back.remove(); s.box.remove(); }, 270);   // 아래로 내려가며 닫힘
   dropLayer(s.layer, how);

@@ -1,6 +1,7 @@
 'use strict';
 /* 내 기록: 방문 · 예정 · 찜(북마크) · 내 평점(발자국)
-   주인(쓰기 열쇠)은 시트 [찜·방문]에도, 가족은 각자 폰(localStorage)에만 */
+   1.2.1: 열쇠마다 '사람'이 정해져 있고, 각자 기록이 시트 [찜·방문]에 사람별로 올라감 → 같은 사람이면 어느 기기에서든 같은 기록
+   웹 앱이 예전 버전(읽기 열쇠는 못 씀)이면 이 기기에만 남겨 두고, 새 버전이 되면 자동으로 올림 */
 
 const VKEY = 'matjip.visits', QKEY = 'matjip.queued';
 const V = { list: [], role: null, busy: false };
@@ -27,14 +28,14 @@ const tabOf = r => r.식당ID ? 'db' : r.구분 ? 'etc' : 'yt';
 async function loadMine() {
   if (V.busy || V.role === S.role) return;
   V.busy = true; V.role = S.role; V.list = fixAgain(lsJ(VKEY, []));
-  if (S.role === 'w') {
+  if (S.role) {
     try {
-      for (const v of V.list.filter(x => x.sync === false)) { await api(S.conn, { act: 'visit', v }); v.sync = true; }   // 못 올린 것 먼저
+      for (const v of V.list.filter(x => x.sync !== true)) { await api(S.conn, { act: 'visit', v }); v.sync = true; vSave(); }   // 이 기기에만 있던 것 먼저 올림
       for (const id of lsJ('matjip.delq', [])) await api(S.conn, { act: 'delVisit', id });
       lsW('matjip.delq', []);
-      const got = (await api(S.conn, { act: 'visits' })).visits || [];
-      V.list = fixAgain(got.map(v => Object.assign({ sync: true }, v))); vSave();
-    } catch (e) { }
+      const j = await api(S.conn, { act: 'visits' });
+      V.person = j.person || ''; V.list = fixAgain((j.visits || []).map(v => Object.assign({ sync: true }, v))); vSave();
+    } catch (e) { V.local = e.message === 'readonly'; }   // 예전 웹 앱: 이 기기에만
   }
   V.busy = false;
   if (window.refresh) refresh();
@@ -44,14 +45,15 @@ async function saveVisit(v) {
   const i = V.list.findIndex(x => x.id === v.id);
   if (i >= 0) V.list[i] = v; else V.list.push(v);
   vSave();
-  if (S.role === 'w') {
-    try { await api(S.conn, { act: 'visit', v }); v.sync = true; } catch (e) { v.sync = false; toast('시트에 못 올렸어요 — 이 기기엔 저장됨 (다음에 다시 올림)'); }
+  if (S.role) {
+    try { await api(S.conn, { act: 'visit', v }); v.sync = true; }
+    catch (e) { v.sync = false; if (e.message !== 'readonly') toast('시트에 못 올렸어요 — 이 기기엔 저장됨 (다음에 다시 올림)'); }
     vSave();
   }
 }
 async function delVisit(id) {
   V.list = V.list.filter(x => x.id !== id); vSave();
-  if (S.role === 'w') try { await api(S.conn, { act: 'delVisit', id }); } catch (e) { lsW('matjip.delq', lsJ('matjip.delq', []).concat(id)); }
+  if (S.role) try { await api(S.conn, { act: 'delVisit', id }); } catch (e) { if (e.message !== 'readonly') lsW('matjip.delq', lsJ('matjip.delq', []).concat(id)); }
 }
 /** 찜(북마크) 켜고 끄기 — [찜·방문]에 종류=찜 줄 하나 */
 async function toggleMark(r) {

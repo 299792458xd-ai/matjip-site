@@ -158,7 +158,8 @@ function speak(text, voice, el) {
   if (vs.length && !vs.some(v => v.lang.replace('_', '-').toLowerCase().startsWith(pre))) toast('이 폰에 ' + voice + ' 음성이 없어요 · 설정에서 음성을 추가하면 들려요');
   ss.cancel();
   const u = new SpeechSynthesisUtterance(text); u.lang = voice; u.rate = 0.92;
-  const v = vs.find(x => x.lang.replace('_', '-') === voice) || vs.find(x => x.lang.toLowerCase().startsWith(pre)); if (v) u.voice = v;
+  const good = x => /enhanced|premium|natural|neural|google|siri|향상|고품질/i.test(x.name) ? 2 : x.localService ? 1 : 0;   // 내장 음성 중 더 자연스러운 것 먼저 (고급 음성 서비스는 안 씀)
+  const v = vs.filter(x => x.lang.replace('_', '-') === voice).sort((a, b) => good(b) - good(a))[0] || vs.filter(x => x.lang.toLowerCase().startsWith(pre)).sort((a, b) => good(b) - good(a))[0]; if (v) u.voice = v;
   ss.speak(u);
   if (el) { el.classList.add('bg-toss-blue-soft', 'text-toss-bluet'); setTimeout(() => el.classList.remove('bg-toss-blue-soft', 'text-toss-bluet'), 1200); }
 }

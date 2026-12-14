@@ -206,6 +206,18 @@ async function calc() {
   }
   T.busy = false; drawTrip();
 }
+/** 이동수단 바꾸기: 시간을 지우지 않고 바로 다시 계산 (카드 출렁임 없게).
+    도보·대중교통은 기기에서 바로 어림, 자동차는 같은 코스로 계산해 둔 게 있으면 그대로 */
+function routeSig(d) { return [d.date, d.time, d.start, d.pri || '', d.noToll ? 1 : 0].concat(d.stops.map(s => s.key + ':' + s.stay)).join('|'); }
+function switchMode(d, v) {
+  if (d.result && d.result.mode) { d.byMode = d.byMode || {}; d.byMode[d.result.mode] = { sig: routeSig(d), result: d.result }; }
+  d.mode = v;
+  const keep = d.byMode && d.byMode[v];
+  if (keep && keep.sig === routeSig(d)) { d.result = keep.result; saveDraft(); return drawTrip(); }
+  saveDraft();
+  if (v !== 'car') return calc();   // 기기 안 계산이라 바로 끝남
+  T.why = '이동 수단 바뀜'; drawTrip(); calc();
+}
 /** 직선거리 → 분 (어림): 도보 4.5km/h에 길 굽음 1.3배, 대중교통 22km/h·1.4배 + 갈아타기·기다림 12분 */
 function estMin(line, mode) { return mode === 'walk' ? Math.max(1, Math.round(line * 1.3 / 4.5 * 60)) : Math.max(8, Math.round(line * 1.4 / 22 * 60 + 12)); }
 function estTimes(d, pts, legs, hasStart) {
@@ -291,8 +303,9 @@ function stopTime(i) {
   if (cur < 0 || i < cur) return t;
   const ct = r.times[(r.start ? 1 : 0) + cur], ms = x => new Date(x.replace(' ', 'T') + ':00+09:00').getTime();
   if (!ct || !ct.arrive) return t;
+  if (d.date !== today()) return t;   // 여행 날짜가 오늘일 때만 '지금 시각'으로 밀기 (예전엔 다른 날짜도 밀어서 늘 지금 시각이 됐음)
   const late = Date.now() - ms(ct.arrive);
-  if (late <= 60e3) return t;
+  if (late <= 60e3 || late > 12 * 3600e3) return t;   // 12시간 넘게 늦으면 일정 자체가 안 맞는 것 — 밀지 않음
   const f = x => { if (!x) return x; const y = new Date(ms(x) + late + 9 * 3600e3).toISOString(); return y.slice(0, 10) + ' ' + y.slice(11, 16); };
   return { arrive: f(t.arrive), leave: f(t.leave), live: Math.round(late / 6e4) };
 }
@@ -342,7 +355,7 @@ function focusCard() {
   body.append(...[
     s ? h('div', 'flex items-center justify-between gap-2', [
       h('div', 'flex items-center gap-3 min-w-0', [h('div', 'w-12 h-12 rounded-2xl bg-toss-card text-toss-bluet flex items-center justify-center shrink-0 shadow-sm', ic(look(s.kind)[0], 'text-[26px]')),
-        h('div', 'min-w-0', [h('h2', 'text-[19px] font-bold text-toss-ink break-keep', s.name), h('p', 'text-[13px] text-toss-body mt-0.5', join(s.kind, legIn && legIn.ok ? `차로 ${legIn.min}분 거리` : '', s.parkText))])]),
+        h('div', 'min-w-0', [h('h2', 'text-[19px] font-bold text-toss-ink break-keep', s.name), h('p', 'text-[13px] text-toss-body mt-0.5', join(s.kind, legIn && legIn.ok ? (legIn.est ? `${d.mode === 'walk' ? '걸어서' : '대중교통'} 약 ${fmtMin(legIn.min)}` : `차로 ${fmtMin(legIn.min)}`) + ' 거리' : '', d.mode === 'car' ? s.parkText : ''))])]),
       btn('min-h-10 px-3.5 rounded-2xl bg-toss-card text-toss-bluet text-[14px] font-bold inline-flex items-center gap-1 shrink-0 shadow-sm', [ic('directions', 'text-[18px]'), h('span', '', '길찾기')], () => openUrl(routeUrl(withGeo(s), d.mode)))])
       : h('p', 'text-[15px] font-bold text-toss-ink', '모든 일정을 마쳤어요'),
     s ? (() => { const w = warnings(s, t && t.arrive, d.date), di = dayInfo(s, d.date); return w.length || di ? h('p', 'text-[13px] font-semibold ' + (w.length ? 'text-toss-red' : 'text-toss-body'), w.length ? w.map(x => x[0]).join(' · ') : di.off ? '오늘 휴무' : '영업 ' + di.ranges.map(r => clock(r[0]) + '–' + clock(r[1])).join(', ') + (di.last != null ? ` · 라스트오더 ${clock(di.last)}` : '')) : null; })() : null,
@@ -443,7 +456,7 @@ function drawTrip() {
     h('div', 'grid grid-cols-3 gap-1 p-1 rounded-2xl bg-toss-fill', MODES.map(([v, t, i]) => {
       const on = d.mode === v;
       return btn('min-h-9 rounded-xl text-[13px] inline-flex items-center justify-center gap-1 ' + (on ? 'bg-toss-card text-toss-ink font-bold shadow-sm' : 'text-toss-muted font-semibold'), [ic(i, 'text-[16px] ' + (on ? 'text-toss-bluet' : '')), h('span', '', t)],
-        () => { if (d.mode === v) return; d.mode = v; changed(d, true, '이동 수단 바뀜'); drawTrip(); if (v !== 'car') toast('도보·대중교통은 시간 계산 없이 길찾기만 그 수단으로 열려요'); }, { 'aria-pressed': String(on) });
+        () => { if (d.mode === v) return; switchMode(d, v); }, { 'aria-pressed': String(on) });
     })),
     h('label', 'flex items-center gap-2.5 bg-toss-fill rounded-2xl px-4 min-h-12', [ic('search', 'text-[20px] text-toss-muted'), q]),
     h('div', 'grid grid-cols-5 gap-1.5', CHIPS.map(([t, i, c, code]) => btn('h-9 px-1.5 rounded-full bg-toss-fill text-toss-ink text-[12px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap', [ic(i, 'text-[15px] ' + c), h('span', '', t)],
@@ -474,7 +487,8 @@ function drawTrip() {
         : T.msg ? h('span', 'text-[12px] font-semibold text-toss-red break-keep', T.msg)
         : !r ? btn('inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-toss-card text-[12px] font-bold text-toss-bluet shadow-sm', [ic('refresh', 'text-[15px]'), h('span', '', '시간 계산')], calc) : h('span'),
       h('span', 'text-[12px] text-toss-muted font-medium shrink-0', '꾹 눌러서 순서 이동')]));
-    if (r && !d.go && (r.mode !== 'car' || (r.times && r.times.length))) main.append(btn('w-full min-h-12 rounded-2xl bg-toss-blue text-white text-[15px] font-bold inline-flex items-center justify-center gap-1.5', [ic('near_me', 'text-[18px]'), h('span', '', '여행 시작하기')], () => { d.go = { done: {}, ask: null, last: [] }; saveDraft(); drawTrip(); window.scrollTo(0, 0); }));
+    if (d.stops.length && !d.go) main.append(   // Stitch 9: '여행 준비 중'이면 늘 보임 (시간 계산 전·실패여도)
+      btn('w-full min-h-12 rounded-2xl bg-toss-blue text-white text-[15px] font-bold inline-flex items-center justify-center gap-1.5', [ic('near_me', 'text-[18px]'), h('span', '', '여행 시작하기')], () => { d.go = { done: {}, ask: null, last: [] }; saveDraft(); drawTrip(); window.scrollTo(0, 0); }));
     const box = h('div', 'flex flex-col gap-3', null, { id: 'tStops' });
     if (r && r.start) box.append(h('div', 'flex items-center gap-2 px-5 text-[13px] font-bold text-toss-ink', [ic('near_me', 'text-[18px] text-toss-bluet'), h('span', '', '내 위치에서 출발' + (r.times && r.times[0] ? ' ' + r.times[0].leave.slice(11) : ''))]), legs[0] ? legLine(legs[0], r.mode) : '');
     d.stops.forEach((s, i) => {

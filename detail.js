@@ -19,6 +19,7 @@ const hm2 = m => clock(m).replace(/^24:00$/, '24:00');
 function dayHours(r, i) {
   const raw = String(r.영업시간 || '').split('|')[0], d = WEEK[i];
   const seg_ = raw.split(';').map(x => x.trim()).find(x => x.startsWith(d + ' '));
+  if (seg_ && !/\d|휴무|휴업/.test(seg_.slice(d.length))) return null;   // '정보없음' 같은 글자는 영업시간이 아님 (미야카와 '영업' 배지 오류)
   if (seg_ && /24\s*시간/.test(seg_)) return { off: false, main: '24시간 영업', note: seg_.slice(d.length).replace(/24\s*시간(\s*영업)?/, '').replace(/^[\s,]+/, ''), ranges: [[0, 1440]], last: null };
   const info = dayInfo({ hours: r.영업시간, closed: r.정기휴무 }, dateOfDow(i));
   if (!info) return seg_ ? { off: false, main: seg_.slice(d.length).trim(), note: '', ranges: [] } : null;
@@ -29,7 +30,7 @@ function dayHours(r, i) {
 }
 /** 오늘 지금 상태 글자 */
 function nowBadge(dh) {
-  if (!dh || !dh.ranges.length) return dh && dh.off ? '휴무' : '영업';
+  if (!dh || !dh.ranges.length) return dh && dh.off ? '휴무' : '시간 확인';   // 시간을 못 읽었으면 '영업'이라고 단정하지 않음
   const n = hm(...hhmm().split(':'));
   if (dh.ranges.some(([a, b]) => n >= a && n < b) || dh.ranges.some(([a, b]) => b > 1440 && n + 1440 < b)) return '영업 중';
   if (n < dh.ranges[0][0]) return '영업 전';
@@ -195,10 +196,11 @@ function orderText(r, items, u) {
   const L_ = locOf(r), X = extraOf(L_), { picked } = orderSum(r, items, u.sel, u.qty);
   const end = t => /[。.!?？！]$/.test(t) || /[ก-๙]$/.test(t) ? t : /[a-zà-ÿ]$/i.test(t) ? t + '.' : t + '。';
   const nats = picked.map(m => m.n > 1 ? X.qty(m.nat || m.ko, m.n) : m.nat || m.ko), kos = picked.map(m => (m.ko || m.nat) + (m.n > 1 ? ` ${m.n}개` : ''));
-  const nat = [u.ppl ? X.ppl(u.ppl) : '', picked.length ? L_.lang.order(nats.join(L_.lang.sep)) : '']
-    .concat([...u.req].sort().map(i => end(L_.lang.req[i])), [...u.alg].sort().map(i => X.alg(X.algs[i])), [...u.pay].sort().map(i => X.pay[i])).filter(Boolean).join(' ');
-  const ko = [u.ppl ? `${u.ppl}명이에요.` : '', picked.length ? kos.join(', ') + ' 주세요.' : '']
-    .concat([...u.req].sort().map(i => REQ_KO[i] + '.'), [...u.alg].sort().map(i => `${ALG_KO[i]} 알레르기가 있어요.`), [...u.pay].sort().map(i => PAY_KO[i])).filter(Boolean).join(' ');
+  const req = [...u.req].sort(), BILL = 3;   // 계산서·결제는 주문이 끝난 뒤 말이라 줄을 바꿔 따로
+  const nat = [[u.ppl ? X.ppl(u.ppl) : '', picked.length ? L_.lang.order(nats.join(L_.lang.sep)) : ''].concat(req.filter(i => i !== BILL).map(i => end(L_.lang.req[i])), [...u.alg].sort().map(i => X.alg(X.algs[i]))),
+    req.filter(i => i === BILL).map(i => end(L_.lang.req[i])).concat([...u.pay].sort().map(i => X.pay[i]))].map(g => g.filter(Boolean).join(' ')).filter(Boolean).join('\n');
+  const ko = [[u.ppl ? `${u.ppl}명이에요.` : '', picked.length ? kos.join(', ') + ' 주세요.' : ''].concat(req.filter(i => i !== BILL).map(i => REQ_KO[i] + '.'), [...u.alg].sort().map(i => `${ALG_KO[i]} 알레르기가 있어요.`)),
+    req.filter(i => i === BILL).map(i => REQ_KO[i] + '.').concat([...u.pay].sort().map(i => PAY_KO[i]))].map(g => g.filter(Boolean).join(' ')).filter(Boolean).join('\n');
   return { nat, ko };
 }
 function orderCard(r, u, items, L_) {
@@ -216,7 +218,7 @@ function orderCard(r, u, items, L_) {
       h('div', 'flex items-center gap-1.5 shrink-0', [
         btn('min-h-9 px-2.5 rounded-xl bg-toss-card text-toss-navy text-[12px] font-bold inline-flex items-center gap-1 shadow-sm whitespace-nowrap', [ic('volume_up', 'text-[16px]'), h('span', '', '듣기')], e => { e.stopPropagation(); speak(t.nat, L_.voice, e.currentTarget); }, { 'aria-label': '주문 문장 듣기' }),
         btn('min-h-9 px-2.5 rounded-xl bg-toss-card text-toss-navy text-[12px] font-bold inline-flex items-center gap-1 shadow-sm whitespace-nowrap', [ic('content_copy', 'text-[15px]'), h('span', '', '복사')], e => { e.stopPropagation(); copy(t.nat, '주문 문장을 복사했어요', e.currentTarget); })])]),
-    h('p', 'text-[15px] font-bold text-toss-ink leading-snug break-keep', t.nat),
+    h('p', 'text-[15px] font-bold text-toss-ink leading-snug break-keep whitespace-pre-line', t.nat),
     h('p', 'text-[12px] text-toss-body break-keep', [t.ko + ' ', h('span', 'text-toss-bluet font-bold whitespace-nowrap', '· 누르면 크게 보기')])
   ], { role: 'button', tabindex: '0', 'aria-label': '점원에게 보여줄 주문서 크게 보기' });
   box.addEventListener('click', () => clerkSheet(r)); box.addEventListener('keydown', e => { if (e.key === 'Enter') clerkSheet(r); });
@@ -237,8 +239,8 @@ function clerkSheet(r) {
     const sec = (title, kid) => h('div', 'flex flex-col gap-2', [h('span', 'text-[12px] font-bold text-toss-muted', title), kid]);
     const body = [
       h('div', 'bg-toss-blue-soft/80 rounded-2xl p-5 flex flex-col gap-3', [
-        h('p', 'text-[26px] font-bold text-toss-ink leading-snug break-keep', t.nat || '메뉴를 담거나 아래에서 골라 주세요'),
-        t.ko ? h('p', 'text-[14px] text-toss-body break-keep', t.ko) : null,
+        h('p', 'text-[26px] font-bold text-toss-ink leading-snug break-keep whitespace-pre-line', t.nat || '메뉴를 담거나 아래에서 골라 주세요'),
+        t.ko ? h('div', 'flex items-start justify-between gap-2', [h('p', 'text-[14px] text-toss-body break-keep whitespace-pre-line', t.ko), btn('shrink-0 px-2 py-1 rounded-lg text-[12px] font-bold text-toss-navy inline-flex items-center gap-0.5', [ic('volume_up', 'text-[15px]'), h('span', '', '한국어')], e => speak(t.ko, 'ko-KR', e.currentTarget), { 'aria-label': '한국어로 듣기' })]) : null,
         h('div', 'grid grid-cols-2 gap-2', [
           btn('min-h-12 rounded-2xl bg-toss-blue text-white text-[15px] font-bold inline-flex items-center justify-center gap-1.5', [ic('volume_up', 'text-[20px]'), h('span', '', L_.lang.name + ' 듣기')], () => speak(t.nat, L_.voice)),
           btn('min-h-12 rounded-2xl bg-toss-card text-toss-ink text-[15px] font-bold inline-flex items-center justify-center gap-1.5 shadow-sm', [ic('content_copy', 'text-[19px]'), h('span', '', '복사')], e => copy(t.nat, '주문서를 복사했어요', e.currentTarget))])
@@ -254,7 +256,12 @@ function clerkSheet(r) {
       sec('알레르기', chips(ALG_KO, u.alg, draw)),
       sec('결제', chips(PAY_KO, u.pay, draw))
     ].filter(Boolean);
-    sheet('담은 메뉴 · ' + (nameNative(r) || fullName(r)), '점원에게 보여주는 주문서', body, { center: true, full: true });
+    body.push(h('div', 'flex justify-center pt-1', confirmBtn('clerk:' + u.key, 'px-4 py-2 rounded-xl bg-toss-fill text-toss-body text-[13px] font-bold', '처음부터', '한 번 더 누르면 다 비워요', () => {   // 초기화 (위치·모양은 Stitch 시안 오면 맞춤)
+      const back = { sel: new Set(u.sel), qty: Object.assign({}, u.qty), ppl: u.ppl, alg: new Set(u.alg), pay: new Set(u.pay), req: new Set(u.req) };
+      Object.assign(u, { sel: new Set(), qty: {}, ppl: 0, alg: new Set(), pay: new Set(), req: new Set() }); drawDetail(); draw();
+      toast('주문서를 비웠어요', '되돌리기', () => { Object.assign(u, back); drawDetail(); if (SHEET) draw(); });
+    })));
+    sheet('담은 메뉴 · ' + (nameNative(r) || fullName(r)), '점원에게 보여주는 주문서', body, { center: true, full: true, onClose: () => drawDetail() });   // 닫으면 상세 미리보기도 같은 내용으로
   };
   draw();
 }
@@ -266,7 +273,7 @@ function taxiSheet(r) {
     h('div', 'bg-toss-blue-soft/80 rounded-2xl p-4 flex flex-col gap-2', [
       h('p', 'text-[22px] font-bold text-toss-ink leading-snug select-all break-keep', aNat),
       h('p', 'text-[14px] font-semibold text-toss-body break-keep', line),
-      h('p', 'text-[12px] text-toss-muted break-keep', join(addrKo(r), '') + ` (${fullName(r)}까지 가 주세요)`)]),
+      h('div', 'flex items-start justify-between gap-2', [h('p', 'text-[12px] text-toss-muted break-keep', join(addrKo(r), '') + ` (${fullName(r)}까지 가 주세요)`), btn('shrink-0 px-2 py-1 rounded-lg text-[12px] font-bold text-toss-navy inline-flex items-center gap-0.5', [ic('volume_up', 'text-[15px]'), h('span', '', '한국어')], e => speak(join(addrKo(r), '') + ` ${fullName(r)}까지 가 주세요`, 'ko-KR', e.currentTarget), { 'aria-label': '한국어로 듣기' })])]),
     h('div', 'grid grid-cols-2 gap-2', [
       btn('min-h-11 rounded-2xl bg-toss-blue text-white text-[14px] font-bold inline-flex items-center justify-center gap-1.5', [ic('volume_up', 'text-[18px]'), h('span', '', L_.lang.name + '로 들려주기')], () => speak(say, L_.voice)),
       btn('min-h-11 rounded-2xl bg-toss-fill text-toss-ink text-[14px] font-bold inline-flex items-center justify-center gap-1.5', [ic('content_copy', 'text-[18px]'), h('span', '', '주소 복사')], () => copy(aNat, '주소를 복사했어요'))])
@@ -275,6 +282,7 @@ function taxiSheet(r) {
 /** 영업 상태 카드 + 요일별 (요일 누르면 위 카드가 그날로) */
 function hoursBlock(r, u) {
   if (!r.영업시간 && !r.정기휴무 && !phoneOf(r)) return null;
+  const known = [0, 1, 2, 3, 4, 5, 6].some(i => dayHours(r, i));
   const todayI = (new Date(today() + 'T12:00:00+09:00').getDay() + 6) % 7, sel = u.day == null ? todayI : u.day;
   const days = [0, 1, 2, 3, 4, 5, 6].map(i => dayHours(r, i));
   const d = days[sel], closed = !!(d && d.off), tag = i => i === todayI ? '오늘' : i === (todayI + 1) % 7 ? '내일' : '';
@@ -282,8 +290,8 @@ function hoursBlock(r, u) {
   const checked = r.영업_조회일 ? mdDot(String(r.영업_조회일).slice(0, 10)) : '';
   const metaT = (tag(sel) ? `${tag(sel)}(${WEEK[sel]})` : `${WEEK[sel]}요일`) + (checked && sel !== todayI ? ` · ${checked} 확인` : '');
   const stale = r.영업재확인 === '재확인 필요' || (r.영업_조회일 && (Date.now() - new Date(String(r.영업_조회일).slice(0, 10)).getTime()) > 30 * 864e5);
-  const tone = closed ? ['bg-toss-red-soft/75 border-toss-red/15', 'bg-toss-red', 'text-toss-red'] : ['bg-toss-green-soft/75 border-toss-green/15', 'bg-toss-green', 'text-toss-green'];
-  const card = d || r.영업시간 ? h('div', `${tone[0]} border rounded-2xl px-4 py-3.5 flex flex-col gap-1.5`, [
+  const tone = !d || badge === '시간 확인' ? ['bg-toss-fill border-transparent', 'bg-toss-muted', 'text-toss-muted'] : closed ? ['bg-toss-red-soft/75 border-toss-red/15', 'bg-toss-red', 'text-toss-red'] : ['bg-toss-green-soft/75 border-toss-green/15', 'bg-toss-green', 'text-toss-green'];   // 모르면 회색
+  const card = d || known ? h('div', `${tone[0]} border rounded-2xl px-4 py-3.5 flex flex-col gap-1.5`, [
     h('div', 'flex items-center justify-between gap-2 tabular-nums', [
       h('div', 'flex items-center gap-2 min-w-0', [h('span', `px-2.5 py-1 rounded-full ${tone[1]} text-white text-[11.5px] font-bold inline-flex items-center gap-1.5 shrink-0 leading-none`, [h('span', 'w-1.5 h-1.5 rounded-full bg-white'), h('span', '', badge)]),
         h('span', 'text-[15px] font-bold text-toss-ink truncate', d ? d.main : '영업시간 정보 없음')]),
@@ -291,7 +299,7 @@ function hoursBlock(r, u) {
     d && d.note ? h('p', 'text-[12.5px] font-semibold text-toss-ink/85 leading-snug break-keep', d.note) : null,
     stale ? h('p', 'text-[12px] text-toss-muted leading-snug break-keep', `확인한 지 ${checked ? '오래돼서' : '오래돼서'} 실제 영업시간과 다를 수 있어요.` + (checked ? ` (${checked} 확인)` : '')) : null
   ].filter(Boolean)) : null;
-  const list = r.영업시간 || r.정기휴무 ? h('div', 'flex flex-col gap-1 text-[13px] tabular-nums', days.map((x, i) => {
+  const list = known ? h('div', 'flex flex-col gap-1 text-[13px] tabular-nums', days.map((x, i) => {
     const a = i === sel, pill = tag(i) || (a ? '선택' : '');
     const row = h('div', a ? 'flex items-center justify-between gap-3 bg-toss-blue-soft/75 border border-toss-blue/15 rounded-2xl px-3 py-2.5 -mx-3 cursor-pointer' : `flex items-center justify-between gap-3 rounded-xl px-2 py-1.5 -mx-2 ${x && x.off ? 'text-toss-muted' : 'text-toss-body'} cursor-pointer`, [
       h('span', 'inline-flex items-center gap-1.5 shrink-0' + (a ? ' font-bold text-toss-navy' : ''), [h('span', a ? 'text-[14px]' : '', WEEK[i]), pill ? h('span', `px-1.5 py-0.5 rounded-md ${a ? 'bg-toss-blue text-white' : 'bg-toss-fill text-toss-muted'} text-[10.5px] font-bold leading-none`, pill) : null]),

@@ -401,7 +401,7 @@ function shareText(r) {
 /* ───── 검색 화면 (Stitch v2_1) ───── */
 const SQ = { q: '', f: {}, natFlip: new Set() };
 // 맛집 목록 대분류 칩과 같은 순서 → 해외 → 내 기록 조건
-const QUICK = [['한식', 'rice_bowl', { cult: '한식' }], ['중식', 'f:중식', { cult: '중식' }], ['일식', 'ramen_dining', { cult: '일식' }], ['양식', 'dinner_dining', { cult: '양식' }], ['아시안', 'f:아시안', { cult: '아시안' }], ['카페·베이커리', 'f:카페', { cult: '카페' }], ['해외', 'public', { abroad: true }],
+const QUICK = [['한식', 'rice_bowl', { cult: '한식' }], ['중식', 'f:중식', { cult: '중식' }], ['일식', 'ramen_dining', { cult: '일식' }], ['양식', 'dinner_dining', { cult: '양식' }], ['아시안', 'f:아시안', { cult: '아시안' }], ['기타·퓨전', 'f:기타·퓨전', { cult: '기타·퓨전' }], ['카페·베이커리', 'f:카페', { cult: '카페' }], ['해외', 'public', { abroad: true }],
   ['방문함', 'check_circle', { visited: true }], ['미방문', 'explore', { visited: false }], ['4.5+', 'star', { r45: true }], ['저장됨', 'bookmark', { saved: true }]];
 const recent = () => lsJ('matjip.recent', []);
 function addRecent(q) {
