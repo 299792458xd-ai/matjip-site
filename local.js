@@ -18,6 +18,23 @@ const LANG = {
   pt: { name: '포르투갈어', sep: ', ', order: s => `Queria ${s}, por favor.`, taxi: n => `Leve-me a ${n}, por favor.`, req: ['Pouco picante, por favor', 'Sem coentro, por favor', 'Água, por favor', 'A conta, por favor'] }
 };
 const REQ_KO = ['덜 맵게', '고수 빼주세요', '물 주세요', '계산서 주세요'];
+/* 주문 화면 더하기 (아이디어 4): 인원 · 알레르기 · 결제 문장. 순서: 땅콩, 갑각류, 우유, 밀, 달걀 / 카드, 현금, 따로 */
+const ALG_KO = ['땅콩', '갑각류(새우·게)', '우유', '밀', '달걀'], PAY_KO = ['카드 되나요?', '현금으로 낼게요.', '따로 계산할 수 있나요?'];
+const EXTRA = {
+  ja: { ppl: n => `${n}名です。`, alg: x => `${x}アレルギーがあります。`, algs: ['ピーナッツ', '甲殻類（エビ・カニ）', '乳製品', '小麦', '卵'], pay: ['カードは使えますか？', '現金で払います。', '別々に会計できますか？'], qty: (s, n) => `${s}を${n}つ` },
+  zh: { ppl: n => `我们${n}个人。`, alg: x => `我对${x}过敏。`, algs: ['花生', '虾蟹类', '牛奶', '小麦', '鸡蛋'], pay: ['可以刷卡吗？', '我付现金。', '可以分开结账吗？'], qty: (s, n) => `${s}${n}份` },
+  tw: { ppl: n => `我們${n}個人。`, alg: x => `我對${x}過敏。`, algs: ['花生', '蝦蟹類', '牛奶', '小麥', '雞蛋'], pay: ['可以刷卡嗎？', '我付現金。', '可以分開結帳嗎？'], qty: (s, n) => `${s}${n}份` },
+  hk: { ppl: n => `我哋${n}位。`, alg: x => `我對${x}敏感。`, algs: ['花生', '蝦蟹', '牛奶', '小麥', '雞蛋'], pay: ['可唔可以碌卡？', '我畀現金。', '可唔可以分開俾？'], qty: (s, n) => `${s}${n}份` },
+  th: { ppl: n => `${n} คนครับ`, alg: x => `ผมแพ้${x}ครับ`, algs: ['ถั่วลิสง', 'กุ้งและปู', 'นม', 'แป้งสาลี', 'ไข่'], pay: ['จ่ายบัตรได้ไหมครับ', 'จ่ายเงินสดครับ', 'แยกจ่ายได้ไหมครับ'], qty: (s, n) => `${s} ${n} ที่` },
+  vi: { ppl: n => `Cho ${n} người.`, alg: x => `Tôi bị dị ứng ${x}.`, algs: ['đậu phộng', 'tôm cua', 'sữa', 'lúa mì', 'trứng'], pay: ['Có thanh toán bằng thẻ được không?', 'Tôi trả tiền mặt.', 'Tính tiền riêng được không?'], qty: (s, n) => `${n} ${s}` },
+  en: { ppl: n => `Table for ${n}, please.`, alg: x => `I'm allergic to ${x}.`, algs: ['peanuts', 'shellfish', 'milk', 'wheat', 'eggs'], pay: ['Can I pay by card?', 'I\'ll pay in cash.', 'Can we pay separately?'], qty: (s, n) => `${n} ${s}` },
+  fr: { ppl: n => `Une table pour ${n}, s'il vous plaît.`, alg: x => `Je suis allergique ${x}.`, algs: ['aux arachides', 'aux crustacés', 'au lait', 'au blé', 'aux œufs'], pay: ['Je peux payer par carte ?', 'Je vais payer en espèces.', 'On peut payer séparément ?'], qty: (s, n) => `${n} ${s}` },
+  de: { ppl: n => `Einen Tisch für ${n}, bitte.`, alg: x => `Ich bin allergisch gegen ${x}.`, algs: ['Erdnüsse', 'Schalentiere', 'Milch', 'Weizen', 'Eier'], pay: ['Kann ich mit Karte zahlen?', 'Ich zahle bar.', 'Können wir getrennt zahlen?'], qty: (s, n) => `${n}× ${s}` },
+  it: { ppl: n => `Un tavolo per ${n}, per favore.`, alg: x => `Sono allergico ${x}.`, algs: ['alle arachidi', 'ai crostacei', 'al latte', 'al grano', 'alle uova'], pay: ['Posso pagare con la carta?', 'Pago in contanti.', 'Possiamo pagare separatamente?'], qty: (s, n) => `${n} ${s}` },
+  es: { ppl: n => `Una mesa para ${n}, por favor.`, alg: x => `Soy alérgico ${x}.`, algs: ['al cacahuete', 'al marisco', 'a la leche', 'al trigo', 'al huevo'], pay: ['¿Puedo pagar con tarjeta?', 'Pago en efectivo.', '¿Podemos pagar por separado?'], qty: (s, n) => `${n} ${s}` },
+  pt: { ppl: n => `Uma mesa para ${n}, por favor.`, alg: x => `Sou alérgico ${x}.`, algs: ['a amendoim', 'a frutos do mar', 'a leite', 'a trigo', 'a ovo'], pay: ['Posso pagar com cartão?', 'Vou pagar em dinheiro.', 'Podemos pagar separado?'], qty: (s, n) => `${n} ${s}` }
+};
+const extraOf = L_ => EXTRA[Object.keys(LANG).find(k => LANG[k] === L_.lang)] || EXTRA.en;
 /* 나라 → [음성 언어, 문장 언어, 화폐, 기본 팁 안내]. 목록에 없는 나라는 영어·달러 없이 */
 const LOC = {
   일본: ['ja-JP', 'ja', 'JPY', '팁 없음'], 중국: ['zh-CN', 'zh', 'CNY', '팁 없음'], 대만: ['zh-TW', 'tw', 'TWD', '팁 없음'], 홍콩: ['zh-HK', 'hk', 'HKD', '서비스료 10% 포함 많음'], 마카오: ['zh-HK', 'hk', 'MOP', '서비스료 10% 포함 많음'],
@@ -79,7 +96,7 @@ function menuItems(r) {
   });
   if (out.length) return out;
   // 메뉴목록이 아직 없으면: 대표메뉴(한국어) → 메뉴 칸 (일본 가게는 일본어 이름)
-  const list = String(r.대표메뉴 || r.메뉴 || '').split(/\s*[,;|\n]\s*/).map(x => x.replace(/\s*\/.*$/, '').trim()).filter(Boolean).slice(0, 8);
+  const list = splitMenu(r.대표메뉴 || r.메뉴).map(x => x.replace(/\s*\/\s*[\d,.]+\s*(원|엔|円)?\s*$/, '').trim()).filter(Boolean).slice(0, 8);   // 끝의 '/ 12,000원' 같은 가격만 뗌
   return list.map((x, i) => hasKo(x) || !abroad(r) ? { ko: x, nat: '', price: '', rec: i === 0 && !!r.대표메뉴 } : { ko: '', nat: x, price: '', rec: false });
 }
 /** 가격 글자 → 숫자 (없으면 null) */
@@ -110,10 +127,10 @@ const curText = (n, cur) => `${fmtNum(n)}${(CUR[cur] || [cur])[0]}`;
 function priceLine(r) {
   const L = locOf(r);
   if (!L) return priceOf(r);
-  if (r.현지가격1인) { const n = priceNum(r.현지가격1인); return n == null ? '1인 ' + r.현지가격1인 : `1인 약 ${curText(n, curOf(r.현지가격1인, r))}`; }
+  if (r.현지가격1인) { const n = priceNum(r.현지가격1인), c = curOf(r.현지가격1인, r), k = toKrw(n, c); return n == null ? '1인 ' + r.현지가격1인 : `1인 약 ${curText(n, c)}` + (k && c !== 'KRW' ? ` (${krwText(k)})` : ''); }   // 엔화 옆에 원화 (아이디어 3)
   const w = priceNum(String(r.가격1인 || '').replace(/[^\d]/g, ''));   // 시트엔 원화로 바꿔 둔 값
   const k = L.cur && FX.krw && FX.krw[L.cur];
-  if (w && k) { const n = w / k, step = n >= 1000 ? 100 : n >= 100 ? 10 : 1; return `1인 약 ${curText(Math.round(n / step) * step, L.cur)}`; }
+  if (w && k) { const n = w / k, step = n >= 1000 ? 100 : n >= 100 ? 10 : 1; return `1인 약 ${curText(Math.round(n / step) * step, L.cur)} (${krwText(w)})`; }
   return priceOf(r);
 }
 

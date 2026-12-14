@@ -3,7 +3,7 @@
    데이터는 이 파일에 없음. 맛집사이트.gs 웹 앱에서 열쇠로 받음.
    오프라인 저장(IndexedDB)은 '이 기기에 저장'을 켠 기기에서만, 열쇠가 막히거나 [지우기] 하면 같이 지움 */
 
-const VER = '1.1.0';   // 사이트 파일 버전
+const VER = '1.2.0';   // 사이트 파일 버전
 const SKEY = 'matjip.conn', PKEY = 'matjip.pending';
 const URL_OK = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]{20,}\/exec$/;
 const KEY_OK = /^[A-Za-z0-9_-]{43}$/;
@@ -184,10 +184,12 @@ function parkOf(r) {
 const PARK_BOX = { shop: 'bg-toss-green-soft text-toss-green', near: 'bg-toss-red-soft text-toss-red', no: 'bg-toss-red-soft text-toss-red', unk: 'bg-toss-fill text-toss-muted' };
 const PARK_TXT = { shop: 'font-semibold text-toss-green', near: 'font-medium text-toss-red', no: 'font-medium text-toss-red', unk: 'font-medium text-toss-muted' };
 /** 외부 평점 한 줄: 카카오(일본은 타베로그) · 구글 · 레빗 */
-function rateLine(r) {
-  const g = r.구글평점 && `구글 ${r.구글평점}`, rv = r.레빗점수 && `레빗 ${r.레빗점수}`;
-  if (abroad(r)) { const t = r.타베로그평점 || (r.나라 === '일본' ? r.주평점 : ''); return join(g, t && `타베로그 ${t}`, rv); }   // 해외: 구글 먼저 (Stitch 통합)
-  const k = r.주평점 || r.카카오평점; return join(k && `카카오 ${k}`, g, rv);
+/** 외부 평점 한 줄. withCnt면 리뷰 수까지 (평점순일 때): '카카오 4.7(74) · 구글 5.0(41)' */
+function rateLine(r, withCnt) {
+  const n = v => { const x = +String(v || '').replace(/,/g, ''); return withCnt && x ? `(${x >= 10000 ? (Math.round(x / 1000) / 10) + '만' : x.toLocaleString('ko-KR')})` : ''; };
+  const g = r.구글평점 && `구글 ${r.구글평점}${n(r.구글_리뷰수 || r.구글리뷰수)}`, rv = r.레빗점수 && `레빗 ${r.레빗점수}`;
+  if (abroad(r)) { const jp = r.나라 === '일본', t = r.타베로그평점 || (jp ? r.주평점 : ''); return join(g, t && `타베로그 ${t}${n(r.타베로그리뷰수 || (jp ? r.주평점_리뷰수 : ''))}`, rv); }   // 해외: 구글 먼저 (Stitch 통합)
+  const k = r.주평점 || r.카카오평점; return join(k && `카카오 ${k}${n(r.주평점_리뷰수 || r.카카오리뷰수)}`, g, rv);
 }
 /** 유튜브 평가 '강추 2 · 좋음 1' → 유튜버 몇 명이 뭐라 했나 */
 function ytWord(r) {
@@ -199,20 +201,37 @@ function ytWord(r) {
   return ch ? `유튜버 ${ch}명 소개` : '유튜브 소개';
 }
 /** 동네 표기: '마포구 서교동' · '부산 수영구' · '화성 동탄구'. 시트에 동네가 없으면 주소에서 한 단계 더 읽음 */
+/** 동네 표기 통일 (Stitch 4): 동을 알면 '구·시 + 동'(마포구 서교동), 모르면 '시·도 + 구·시'(부산 수영구 · 강원 속초시). 길 이름은 안 씀 */
 function areaOf(r) {
-  const a = String(r.주소 || '').split(/\s+/).filter(Boolean), sp = (...x) => x.filter(Boolean).join(' ');
-  if (!isDb(r)) return a.slice(1, 3).join(' ') || r.권역 || '';
-  if (r.나라 === '일본' || r.동네) return sp(r.시군, r.동네);
-  const i = a.findIndex(x => r.시군 && x.startsWith(r.시군)), nx = i >= 0 ? a[i + 1] || '' : '';
-  if (/(구|군|읍|면|동)$/.test(nx)) return sp(r.시군, nx);
-  const dong = (String(r.주소).match(/\(([^()]*?동)\)/) || [])[1];
-  const road = (nx.match(/^(.+?(?:로|길))/) || [, ''])[1].replace(/\d+/g, '');   // 성미산로23안길 → 성미산로
-  return sp(r.시군, dong || road);
+  if (abroad(r)) return areaAbroad(r);
+  const a = String(r.주소 || '').split(/\s+/).filter(Boolean);
+  const sido = typeof sidoOf === 'function' ? sidoOf(r) : '';
+  const gu = a.find((x, i) => i <= 2 && /(구|군|시)$/.test(x) && !/^(서울|부산|대구|인천|광주|대전|울산|세종)/.test(x)) || '';
+  const dong = (isDb(r) && r.동네 && /(동|\d가|읍|면|리)$/.test(r.동네) ? r.동네 : '') || a.find((x, i) => i >= 1 && i <= 4 && /^[가-힣]+(\d*동|\d+가|읍|면)$/.test(x)) || (String(r.주소 || '').match(/\(([가-힣]+\d*동)[,)]/) || [])[1] || '';
+  const cityGu = gu || (isDb(r) && r.시군 && r.시군 !== sido ? r.시군 : '');
+  if (dong && cityGu) return cityGu + ' ' + dong;
+  if (sido && cityGu) return sido + ' ' + cityGu;
+  return [sido || r.권역 || '', cityGu, dong].filter(Boolean).join(' ').trim();
 }
 const priceOf = r => { const p = String(r.가격1인 || '').replace(/[^\d]/g, ''); return p ? `1인 ${won(p)}원` : ''; };
+/** 메뉴 글자 나누기: 쉼표·;·| 로 나누되 괄호 안 쉼표는 안 나눔 ('곱도리탕(곱창전골+찜닭, …)'이 잘리지 않게) */
+function splitMenu(s) {
+  const t = String(s || ''), open = '([{（【', close = ')]}）】', stack = [];
+  for (let i = 0; i < t.length; i++) { if (open.includes(t[i])) stack.push(i); else if (close.includes(t[i])) stack.pop(); }
+  const lone = new Set(stack);   // 안 닫힌 여는 괄호 ('곱도리탕(곱창전골+찜닭, …') 는 괄호로 안 침
+  const out = []; let cur = '', dep = 0;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (open.includes(ch) && !lone.has(i)) dep++;
+    else if (close.includes(ch)) dep = Math.max(0, dep - 1);
+    if (dep === 0 && /[,;|\n、]/.test(ch)) { if (cur.trim()) out.push(cur.trim()); cur = ''; } else cur += ch;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out.map(x => (x.match(/[([（]/g) || []).length > (x.match(/[)\]）]/g) || []).length ? x.replace(/[([（]([^)\]）]*)$/, ' $1').trim() : x);   // 짝 없는 '(' 는 빈칸으로
+}
 function menuText(r) {
   if (r.대표메뉴) return r.대표메뉴;
-  const it = String(r.메뉴 || '').split(/\s*[,;|\n]\s*/).filter(Boolean);
+  const it = splitMenu(r.메뉴);
   return it.length ? it.slice(0, 3).join(', ') + (it.length > 3 ? ` 외 ${it.length - 3}` : '') : '';
 }
 
@@ -277,12 +296,12 @@ function sheet(title, label, body, opt) {
   const back = h('div', (re ? '' : 'scrim-in ') + 'fixed inset-0 bg-toss-scrim/40 z-30 max-w-md mx-auto', null, { on: { click: () => closeSheet() } });
   let box;
   if (opt.center) {   // 가운데 크게 띄우기 (Stitch v2_5 점원·기사님께 보여주기)
-    const panel = h('section', 'modal-in pointer-events-auto w-full max-w-md bg-toss-card rounded-3xl p-5 flex flex-col gap-4 shadow-2xl max-h-[90vh] overflow-y-auto', [
+    const panel = h('section', 'modal-in pointer-events-auto w-full max-w-md bg-toss-card flex flex-col gap-4 overflow-y-auto ' + (opt.full ? 'h-[100dvh] max-h-[100dvh] p-5 pt-6' : 'rounded-3xl p-5 shadow-2xl max-h-[90vh]'), [
       h('div', 'flex items-center justify-between gap-2', [
         h('div', 'flex flex-col min-w-0', [label ? h('span', 'text-[12px] font-bold text-toss-bluet', label) : null, h('h2', 'text-[18px] font-bold text-toss-ink break-keep', title)]),
         btn('w-9 h-9 rounded-full bg-toss-fill text-toss-body inline-flex items-center justify-center shrink-0', ic('close', 'text-[20px]'), () => closeSheet(), { 'aria-label': '닫기' })])
     ].concat(body), { role: 'dialog', 'aria-modal': 'true', 'aria-label': typeof title === 'string' ? title : title.textContent });
-    box = h('div', 'fixed inset-0 z-40 flex items-center justify-center p-3 pointer-events-none max-w-md mx-auto', panel);
+    box = h('div', 'fixed inset-0 z-40 flex items-center justify-center pointer-events-none max-w-md mx-auto ' + (opt.full ? 'p-0' : 'p-3'), panel);   // full: 점원에게 보여줄 땐 화면 가득
     back.className = 'scrim-in fixed inset-0 bg-toss-ink/65 backdrop-blur-sm z-30 max-w-md mx-auto';
   } else box = h('section', (re ? '' : 'sheet-in ') + 'fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-toss-card rounded-t-3xl p-5 pb-7 z-40 flex flex-col gap-3.5 shadow-2xl max-h-[85vh] overflow-y-auto', [
     h('div', 'w-10 h-1 rounded-full bg-toss-line mx-auto shrink-0'),
@@ -305,15 +324,39 @@ function closeSheet(how) {
   dropLayer(s.layer, how);
   if (s.onClose) s.onClose();
 }
+/** 2단 확인 (Stitch 14): 첫 탭 → 빨간 '한 번 더 누르면 …', 3초 뒤 원래대로. 화면이 다시 그려져도 상태 유지 (key로 기억) */
+/** 받침 따라 조사: josa('미티', '은', '는') → '미티는' (한글이 아니면 '은(는)') */
+function josa(w, a, b) { const ch = String(w).trim().slice(-1), c = ch.charCodeAt(0) - 0xAC00; return w + (c >= 0 && c < 11172 ? (c % 28 ? a : b) : `${a}(${b})`); }
+const ARM = {};
+function confirmBtn(key, cls, label, armedLabel, fn, attrs) {
+  const on = () => ARM[key] > Date.now();
+  const b = btn(cls, on() ? armedLabel : label, () => {
+    if (on()) { delete ARM[key]; return fn(); }
+    ARM[key] = Date.now() + 3000; paint_();
+    setTimeout(() => { if (!on()) paint_(); }, 3050);
+  }, attrs);
+  const paint_ = () => { if (!b.isConnected) return; b.textContent = on() ? armedLabel : label; b.classList.toggle('arm-red', on()); };
+  if (on()) { b.classList.add('arm-red'); setTimeout(() => { if (!on()) paint_(); }, ARM[key] - Date.now() + 50); }
+  return b;
+}
+
 let toastT = 0;
 /** 알림. act·fn을 주면 오른쪽에 버튼 (예: 되돌리기) */
 function toast(t, act, fn) {
   let e = $('toast');
-  if (!e) { e = h('div', 'toast fixed left-1/2 -translate-x-1/2 bottom-24 z-50 max-w-[92%] px-4 py-2.5 rounded-2xl bg-toss-sel text-toss-sel-ink text-[13px] font-semibold shadow-lg break-keep flex items-center gap-3', null, { id: 'toast', role: 'status' }); document.body.append(e); }
-  e.replaceChildren(...[h('span', 'text-center flex-1', t), act ? btn('shrink-0 px-2.5 py-1 rounded-xl bg-white/15 text-[13px] font-bold', act, () => { e.hidden = true; fn(); }) : null].filter(Boolean));
+  if (!e) { e = h('div', 'toast fixed left-1/2 -translate-x-1/2 bottom-24 z-50 max-w-[92%] px-4 py-2.5 rounded-full bg-[#191F28] text-white text-[13px] font-semibold shadow-lg break-keep flex items-center gap-3', null, { id: 'toast', role: 'status' }); document.body.append(e); }   // Stitch 14: 어두운 알약
+  e.replaceChildren(...[h('span', 'text-center flex-1', t), act ? btn('shrink-0 px-2.5 py-1 rounded-full text-[#A5B4FC] text-[13px] font-bold', act, () => { e.hidden = true; fn(); }) : null].filter(Boolean));
   e.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { e.hidden = true; }, act ? 5000 : 2600);
 }
-function copy(t, ok) { (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast(ok || '복사했어요'), () => toast('복사 실패 — 길게 눌러 직접 복사')); }
+/** 복사: 클립보드 → 안 되면 예전 방식. 누른 버튼(el)에도 '복사됨' 표시 */
+function copy(t, ok, el) {
+  const done = () => { toast(ok || '복사했어요'); if (el && el.isConnected) { const old = [...el.childNodes]; el.replaceChildren(ic('check', 'text-[15px]'), h('span', '', '복사됨')); setTimeout(() => { if (el.isConnected) el.replaceChildren(...old); }, 1500); } };
+  const legacy = () => { const ta = h('textarea', 'fixed -left-[9999px] top-0', t); document.body.append(ta); ta.select(); let r = false; try { r = document.execCommand('copy'); } catch (e) { } ta.remove(); r ? done() : toast('복사 실패 — 길게 눌러 직접 복사'); };
+  if (!navigator.clipboard) return legacy();
+  let settled = false;
+  navigator.clipboard.writeText(t).then(() => { settled = true; done(); }, () => { settled = true; legacy(); });
+  setTimeout(() => { if (!settled) { settled = true; legacy(); } }, 1200);   // 권한 창에서 멈추면 예전 방식으로
+}
 
 /* 선택 칩 공통 모양 (Stitch: 선택 = 인디고 틴트 + 테두리) */
 const PICK_ON = 'bg-toss-act text-toss-act-ink border border-toss-act-line font-bold';

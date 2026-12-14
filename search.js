@@ -47,17 +47,26 @@ function near(q, h) {
 function search(rows, text, cols) {
   const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return { rows, fuzzy: [] };
-  rows.forEach(r => { if (r._h === undefined) { r._h = jamo(cols.map(k => r[k] || '').join(' ')); r._n = jamo(cols.slice(0, 5).map(k => r[k] || '').join(' ')); } });   // _n: 이름·한국어이름·현지이름·지점·식당
-  const fuzzy = [], nameTests = [];
+  rows.forEach(r => { if (r._h === undefined) {
+    if (typeof nameKo === 'function') r._ko = nameKo(r);   // 해외 가게 한국어 이름(메모의 구글 상호 등)도 찾게
+    r._h = jamo(cols.map(k => r[k] || '').join(' ') + ' ' + (r._ko || ''));
+    r._n = jamo(cols.slice(0, 5).map(k => r[k] || '').join(' ') + ' ' + (r._ko || ''));   // _n: 이름·한국어이름·현지이름·지점·식당
+    r._m = jamo(MENU_COLS.map(k => r[k] || '').join(' '));   // 메뉴 글자 (분류 태그 말고 실제 메뉴)
+  } });
+  const fuzzy = [], nameTests = [], menuTests = [];
   const tests = words.map(w => {
     const fs = forms(w);
     nameTests.push(r => fs.some(f => r._n.includes(f)));
+    menuTests.push(r => fs.some(f => r._n.includes(f) || r._m.includes(f)));
     const exact = r => fs.some(f => r._h.includes(f));
     if (rows.some(exact)) return exact;
     fuzzy.push(w);
     return r => fs.some(f => near(f, r._h));
   });
   const out = rows.filter(r => tests.every(t => t(r)));
-  return { rows: out, fuzzy, nameHit: new Set(out.filter(r => nameTests.every(t => t(r)))) };   // 이름(·지점)에 다 들어간 줄 → 위로
+  return { rows: out, fuzzy: out.length ? fuzzy : [],   // 0건이면 '비슷한 말로 찾음'을 안 띄움
+    nameHit: new Set(out.filter(r => nameTests.every(t => t(r)))),   // 이름(·지점)에 다 들어간 줄 → 맨 위
+    menuHit: new Set(out.filter(r => menuTests.every(t => t(r)))) };   // 이름이나 실제 메뉴에 있는 줄 → 그다음, 분류 태그로만 맞은 줄은 아래
 }
+const MENU_COLS = ['메뉴', '메뉴목록', '대표메뉴', '업종'];
 

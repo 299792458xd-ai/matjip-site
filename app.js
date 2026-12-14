@@ -5,10 +5,11 @@
 const VIEWS = ['list', 'trip', 'search', 'detail', 'setup'];
 const BASE = { tab: 'list' };
 function show(v) {
+  if (S.view === 'search' && v !== 'search' && window.saveRecentQ) saveRecentQ();   // 검색 화면을 떠날 때 마지막 검색어 저장
   const over = v === 'search' || v === 'detail' || v === 'setup';
   if (over) {
     const prev = S.view, y = window.scrollY;
-    pushLayer({ close: () => { S.view = prev; paint(); refresh(); requestAnimationFrame(() => window.scrollTo(0, y)); } });
+    pushLayer({ close: () => { if (S.view === 'search' && window.saveRecentQ) saveRecentQ(); S.view = prev; paint(); refresh(); requestAnimationFrame(() => window.scrollTo(0, y)); } });
   } else BASE.tab = v;
   S.view = v; paint();
 }
@@ -41,7 +42,8 @@ function goTab(t) {
 /* ───── 데이터: 우리DB 먼저, 유튜브·기타는 뒤에서 조용히 ───── */
 async function loadTab(tab, fresh) {
   const id = S.req, conn = S.conn, had = !!S.data[tab];
-  const saved = had && !fresh ? null : await offGet(tab);   // 이 기기 저장본이 있으면 먼저 보여주고 뒤에서 확인
+  const saved = PRE[tab] !== undefined ? PRE[tab] : had && !fresh ? null : await offGet(tab);   // 이 기기 저장본이 있으면 먼저 보여주고 뒤에서 확인
+  delete PRE[tab];
   if (id !== S.req || conn !== S.conn) return;
   if (saved && !had) { S.data[tab] = parseRows(saved.raw); S.src[tab] = '저장본 ' + when(saved.at) + ' · 확인 중'; resetPool(); refresh(); }
   try {
@@ -61,9 +63,18 @@ async function loadTab(tab, fresh) {
     if (tab === 'db') throw e;
   }
 }
+const PRE = {};   // 첫 화면용: 세 탭 저장본을 한꺼번에 꺼내 둠
 async function loadAll(fresh) {
   if (!S.conn) return;
-  S.err = ''; if (!S.data.db) refresh();
+  S.err = '';
+  if (!S.data.db && !fresh) {   // 저장본 세 개를 다 꺼낸 뒤 한 번에 보여줌 (db 578곳만 먼저 떴다가 바뀌지 않게)
+    const id = S.req, conn = S.conn, tabs = ['db', 'yt', 'etc'];
+    const sv = await Promise.all(tabs.map(t => offGet(t).catch(() => null)));
+    if (id !== S.req || conn !== S.conn) return;
+    tabs.forEach((t, i) => { PRE[t] = sv[i] || null; if (sv[i]) { S.data[t] = parseRows(sv[i].raw); S.src[t] = '저장본 ' + when(sv[i].at) + ' · 확인 중'; } });
+    if (S.data.db) resetPool();
+  }
+  if (!S.data.db || S.src.db) refresh();
   try { await loadTab('db', fresh); }
   catch (e) { S.err = msgOf(e); if (e.message === 'key' || e.message === 'http') return openSetup(S.err); return refresh(); }
   loadMine();
@@ -139,7 +150,7 @@ function drawSetup(msg) {
           h('p', 'text-[14px] text-toss-muted leading-relaxed break-keep', ['다녀온 곳은 내 평점으로 남기고,', h('br'), '갈 곳은 여행 코스로 바로 담아요.'])])]),
     sec([
       h('div', 'flex items-center gap-2.5', [h('div', 'w-10 h-10 rounded-2xl bg-toss-blue-soft text-toss-bluet flex items-center justify-center shrink-0', ic('key', 'text-[22px]')),
-        h('div', '', [h('h2', 'text-[17px] font-bold text-toss-ink', S.conn ? '연결됨' : fam ? '가족용 연결' : '맛집 DB 처음 연결'), h('p', 'text-[12px] text-toss-muted break-keep', fam ? '[열쇠 만들기] → [지문 보내기] → 답장 오면 [연결하기]' : '웹 앱 주소와 열쇠를 넣으면 바로 받아와요.')])]),
+        h('div', '', [h('h2', 'text-[17px] font-bold text-toss-ink', S.conn ? '연결됨' : fam ? '가족용 연결' : '맛집 처음 연결'), h('p', 'text-[12px] text-toss-muted break-keep', fam ? '[열쇠 만들기] → [지문 보내기] → 답장 오면 [연결하기]' : '웹 앱 주소와 열쇠를 넣으면 바로 받아와요.')])]),
       fam ? null : url, key, mk, fpBox,
       h('label', 'flex items-center gap-2.5 text-[14px] font-semibold text-toss-ink', [keep, h('span', '', '이 기기에 저장 (내 기기에서만)')]),
       go, note

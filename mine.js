@@ -128,9 +128,7 @@ function visitSheet(r, rec, mode, after) {
     menu, memo, ok
   ];
   if (rec && mode === 'edit') {   // 지우기는 두 번 눌러야 (실수 방지)
-    let armed = 0;
-    const del = btn('w-full min-h-11 rounded-2xl bg-toss-red-soft text-toss-red text-[14px] font-bold', '이 기록 지우기', async () => {
-      if (Date.now() - armed > 4000) { armed = Date.now(); del.textContent = '한 번 더 누르면 지워요'; return; }
+    const del = confirmBtn('vdel:' + rec.id, 'w-full min-h-11 rounded-2xl bg-toss-red-soft text-toss-red text-[14px] font-bold', '이 기록 지우기', '한 번 더 누르면 지워요', async () => {
       await delVisit(rec.id); closeSheet(); toast('기록 지움'); if (window.refresh) refresh();
     });
     body.push(del);
@@ -143,11 +141,11 @@ function queueBtn(r) {
   const k = keyOf(r), v = visitsOf(k)[0];
   if (isDb(r) || !v || v.again !== '재방문' || r.우리DB || S.role !== 'w') return null;
   const sent = lsJ(QKEY, []).includes(k);
-  const b = btn('w-full min-h-11 rounded-2xl text-[14px] font-bold ' + (sent ? 'bg-toss-fill text-toss-muted' : 'bg-toss-blue-soft text-toss-bluet'), sent ? '우리DB 후보로 보냄' : '우리DB 후보로 보내기', async () => {
+  const b = btn('w-full min-h-11 rounded-2xl text-[14px] font-bold ' + (sent ? 'bg-toss-fill text-toss-muted' : 'bg-toss-blue-soft text-toss-bluet'), sent ? '검증 후보로 보냄' : '검증 후보로 보내기', async () => {
     b.disabled = true; b.textContent = '보내는 중…';
     try {
       await api(S.conn, { act: 'queue', q: { key: k, name: r.식당, addr: r.주소, country: r.나라, area: r.권역, food: r.음식문화 || r.구분, tags: r.메뉴태그, video: (r.영상링크 || '').split(/\s+/)[0], again: v.again, memo: join(v.menu, v.memo) } });
-      lsW(QKEY, lsJ(QKEY, []).concat(k)); b.textContent = '우리DB 후보로 보냄 ([편입후보] 탭)';
+      lsW(QKEY, lsJ(QKEY, []).concat(k)); b.textContent = '검증 후보로 보냄 (시트 [편입후보] 탭)';
     } catch (e) { b.disabled = false; b.textContent = '못 보냄 — 다시'; }
   });
   b.disabled = sent;
