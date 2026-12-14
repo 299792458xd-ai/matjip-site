@@ -235,10 +235,10 @@ function clerkSheet(r) {
     btn('w-8 h-8 rounded-xl ' + (small ? 'bg-toss-fill' : 'bg-toss-card shadow-sm') + ' text-toss-ink font-bold inline-flex items-center justify-center', '−', () => set(Math.max(0, v - 1)), { 'aria-label': label + ' 줄이기' }),
     h('span', 'text-[14px] font-bold text-toss-ink ' + (small ? 'min-w-[20px]' : 'min-w-[32px]') + ' text-center', fmt ? fmt(v) : String(v)),
     btn('w-8 h-8 rounded-xl ' + (small ? 'bg-toss-fill' : 'bg-toss-card shadow-sm') + ' text-toss-ink font-bold inline-flex items-center justify-center', '+', () => set(Math.min(30, v + 1)), { 'aria-label': label + ' 늘리기' })]);
-  const reset = confirmBtn('clerk:' + u.key, 'h-8 px-2.5 rounded-full bg-toss-fill text-toss-body text-[12px] font-bold inline-flex items-center gap-1 whitespace-nowrap', '처음부터', '한 번 더', () => {
+  const reset = btn('h-8 px-2.5 rounded-full bg-toss-fill text-toss-body text-[12px] font-bold inline-flex items-center gap-1 whitespace-nowrap', [ic('restart_alt', 'text-[15px]'), h('span', '', '처음부터')], () => {   // 한 번에 비우고 되돌리기 (두 번 누르기는 느린 탭에서 풀려서 뺌)
     const back = { sel: new Set(u.sel), qty: Object.assign({}, u.qty), ppl: u.ppl, alg: new Set(u.alg), pay: new Set(u.pay), req: new Set(u.req) };
-    Object.assign(u, { sel: new Set(), qty: {}, ppl: 0, alg: new Set(), pay: new Set(), req: new Set() }); drawDetail(); draw();
-    toast('주문서를 비웠어요', '되돌리기', () => { Object.assign(u, back); drawDetail(); if (SHEET) draw(); });
+    Object.assign(u, { sel: new Set(), qty: {}, ppl: 0, alg: new Set(), pay: new Set(), req: new Set() }); draw();
+    toast('주문서를 비웠어요', '되돌리기', () => { Object.assign(u, back); if (SHEET) draw(); else drawDetail(); });
   });
   const draw = () => {
     const { picked, tot, cur } = orderSum(r, items, u.sel, u.qty), t = orderText(r, items, u);
@@ -251,24 +251,26 @@ function clerkSheet(r) {
           btn('min-h-11 rounded-xl bg-toss-blue text-white text-[14px] font-bold inline-flex items-center justify-center gap-1.5', [ic('volume_up', 'text-[19px]'), h('span', '', lo.lang.name + ' 듣기')], e => speak(t.nat, lo.voice, e.currentTarget)),
           btn('min-h-11 rounded-xl bg-toss-card text-toss-ink text-[14px] font-bold inline-flex items-center justify-center gap-1.5 shadow-sm', [ic('content_copy', 'text-[18px]'), h('span', '', '주문서 복사')], e => copy(t.nat, '주문서를 복사했어요', e.currentTarget))])
       ].filter(Boolean)),
-      h('div', 'flex items-center justify-between bg-toss-fill rounded-2xl px-3.5 py-2.5', [h('span', 'text-[13px] font-bold text-toss-ink', '인원'), step(u.ppl, v => { u.ppl = v; drawDetail(); draw(); }, '인원', v => v ? v + '명' : '안 넣음')]),
+      h('div', 'flex items-center justify-between bg-toss-fill rounded-2xl px-3.5 py-2.5', [h('span', 'text-[13px] font-bold text-toss-ink', '인원'), step(u.ppl, v => { u.ppl = v; draw(); }, '인원', v => v ? v + '명' : '안 넣음')]),
       picked.length ? h('div', 'flex flex-col divide-y divide-toss-line', picked.map(m => { const n = priceNum(m.price), c = m.price ? curOf(m.price, r) : '';
         const sub = join(L0 && m.nat ? m.ko : '', n != null ? (c === 'KRW' ? won(n) + '원' : curText(n, c) + (toKrw(n, c) ? ` (${krwText(toKrw(n, c))})` : '')) : '');
         return h('div', 'py-2.5 flex items-center justify-between gap-2', [h('div', 'flex flex-col gap-0.5 min-w-0 flex-1', [h('span', 'text-[16px] font-bold text-toss-ink leading-snug break-keep', m.nat || m.ko), sub ? h('span', 'text-[12.5px] font-medium text-toss-body break-keep', sub) : null]),
-          step(m.n, v => { if (v === 0) u.sel.delete(m.i); else u.qty[m.i] = v; drawDetail(); draw(); }, (m.ko || m.nat) + ' 수량', null, true)]); })) : null,
+          step(m.n, v => { if (v === 0) u.sel.delete(m.i); else u.qty[m.i] = v; draw(); }, (m.ko || m.nat) + ' 수량', null, true)]); })) : null,
       tot != null ? h('div', 'bg-toss-fill rounded-2xl px-4 py-3 flex items-center justify-between tabular-nums', [h('span', 'text-[14px] font-bold text-toss-body', '예상 합계'),
         h('div', 'text-right', [h('span', 'text-[18px] font-bold text-toss-ink', cur === 'KRW' ? won(tot) + '원' : curText(tot, cur)), totK ? h('span', 'text-[12px] text-toss-muted ml-1', `(${totK})`) : null])]) : null,
       h('div', 'flex flex-col gap-2', [h('span', 'text-[12px] font-bold text-toss-muted', '알레르기 빼기 요청'),
-        h('div', 'flex flex-wrap gap-1.5', ['땅콩', '갑각류', '우유', '밀', '달걀'].map((x, i) => chip(x, u.alg.has(i), () => { u.alg.has(i) ? u.alg.delete(i) : u.alg.add(i); drawDetail(); draw(); })))]),
+        h('div', 'flex flex-wrap gap-1.5', ['땅콩', '갑각류', '우유', '밀', '달걀'].map((x, i) => chip(x, u.alg.has(i), () => { u.alg.has(i) ? u.alg.delete(i) : u.alg.add(i); draw(); })))]),
       h('div', 'border-t border-toss-line pt-3 flex flex-col gap-2', [
         h('div', 'flex items-center justify-between', [h('span', 'text-[12px] font-bold text-toss-muted', '계산서 · 결제 문장 (계산할 때)'),
           t.pay.nat ? pill('volume_up', '듣기', e => speak(t.pay.nat, lo.voice, e.currentTarget), 'h-7 px-2.5 rounded-full bg-toss-blue-soft text-toss-bluet text-[11.5px] font-bold inline-flex items-center gap-1') : null]),
-        h('div', 'flex flex-wrap gap-1.5', PAYCH.map(c => chip(c.t, u[c.set].has(c.i), () => { const s = u[c.set]; s.has(c.i) ? s.delete(c.i) : s.add(c.i); drawDetail(); draw(); }))),
+        h('div', 'flex flex-wrap gap-1.5', PAYCH.map(c => chip(c.t, u[c.set].has(c.i), () => { const s = u[c.set]; s.has(c.i) ? s.delete(c.i) : s.add(c.i); draw(); }))),
         t.pay.nat ? h('div', 'bg-toss-fill rounded-2xl px-3.5 py-2.5 flex flex-col gap-1', [h('p', 'text-[15px] font-bold text-toss-ink break-keep', t.pay.nat),
           t.pay.ko ? h('div', 'flex items-center justify-between gap-2', [h('p', 'text-[12px] text-toss-body break-keep', t.pay.ko), pill('volume_up', '한국어', e => speak(t.pay.ko, 'ko-KR', e.currentTarget))]) : null].filter(Boolean)) : null
       ].filter(Boolean))
     ].filter(Boolean);
-    sheet('담은 메뉴 · ' + (nameNative(r) || fullName(r)), '점원에게 보여주는 주문서' + (L0 ? '' : ' · 크게 보기'), body, { center: true, onClose: () => drawDetail(), action: reset });   // 닫으면 상세 미리보기도 같은 내용으로
+    const st = SHEET && SHEET.box.firstChild ? SHEET.box.firstChild.scrollTop : 0;   // 칩을 눌러도 보던 자리 그대로
+    const bx = sheet('담은 메뉴 · ' + (nameNative(r) || fullName(r)), '점원에게 보여주는 주문서' + (L0 ? '' : ' · 크게 보기'), body, { center: true, onClose: () => drawDetail(), action: reset });   // 닫으면 상세 미리보기도 같은 내용으로
+    if (st) bx.firstChild.scrollTop = st;
   };
   draw();
 }

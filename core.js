@@ -3,7 +3,7 @@
    데이터는 이 파일에 없음. 맛집사이트.gs 웹 앱에서 열쇠로 받음.
    오프라인 저장(IndexedDB)은 '이 기기에 저장'을 켠 기기에서만, 열쇠가 막히거나 [지우기] 하면 같이 지움 */
 
-const VER = '1.2.2';   // 사이트 파일 버전
+const VER = '1.2.4';   // 사이트 파일 버전
 const SKEY = 'matjip.conn', PKEY = 'matjip.pending';
 const URL_OK = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]{20,}\/exec$/;
 const KEY_OK = /^[A-Za-z0-9_-]{43}$/;
@@ -344,11 +344,13 @@ function confirmBtn(key, cls, label, armedLabel, fn, attrs) {
 
 let toastT = 0;
 /** 알림. act·fn을 주면 오른쪽에 버튼 (예: 되돌리기) */
-function toast(t, act, fn) {
+/** keep=true면 hideToast()가 올 때까지 남음 (위치 찾는 중처럼 오래 걸리는 일) */
+function hideToast() { const e = $('toast'); if (e) e.hidden = true; clearTimeout(toastT); }
+function toast(t, act, fn, keep) {
   let e = $('toast');
   if (!e) { e = h('div', 'toast fixed left-1/2 -translate-x-1/2 bottom-24 z-50 max-w-[92%] px-4 py-2.5 rounded-full bg-[#191F28] text-white text-[13px] font-semibold shadow-lg break-keep flex items-center gap-3', null, { id: 'toast', role: 'status' }); document.body.append(e); }   // Stitch 14: 어두운 알약
   e.replaceChildren(...[h('span', 'text-center flex-1', t), act ? btn('shrink-0 px-2.5 py-1 rounded-full text-[#A5B4FC] text-[13px] font-bold', act, () => { e.hidden = true; fn(); }) : null].filter(Boolean));
-  e.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { e.hidden = true; }, act ? 5000 : 2600);
+  e.hidden = false; clearTimeout(toastT); if (!keep) toastT = setTimeout(() => { e.hidden = true; }, act ? 5000 : 2600);
 }
 /** 복사: 클립보드 → 안 되면 예전 방식. 누른 버튼(el)에도 '복사됨' 표시 */
 function copy(t, ok, el) {

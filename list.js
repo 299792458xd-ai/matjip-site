@@ -3,7 +3,7 @@
    우리DB + 유튜브·기타(우리DB에 없는 가게만)를 한 점수로 섞어 정렬 */
 
 const PAGE = 40;
-const L = { region: '', locErr: '', nat: false, natFlip: new Set(), scope: 'all', rad: 10, radAuto: true, radUsed: 0, cult: '', tags: [], park: false, mine: false, sort: 'rec', src: 'all', shown: PAGE };
+const L = { region: '', locErr: '', locBusy: false, nat: false, natFlip: new Set(), scope: 'all', rad: 10, radAuto: true, radUsed: 0, cult: '', tags: [], park: false, mine: false, sort: 'rec', src: 'all', shown: PAGE };
 const CULTS = [['', '전체', 'restaurant_menu'], ['한식', '한식', 'rice_bowl'], ['중식', '중식', 'f:중식'], ['일식', '일식', 'ramen_dining'], ['양식', '양식', 'dinner_dining'], ['아시안', '아시안', 'f:아시안'], ['기타·퓨전', '기타·퓨전', 'f:기타·퓨전'], ['카페', '카페·베이커리', 'f:카페']];
 const SORTS = [['rec', '추천순 (평점·주차·내 기록 종합)'], ['near', '가까운 거리순'], ['rate', '평점 높은순 (리뷰 수 반영)'], ['recent', '최근 방문순']];
 const SORT_SHORT = { rec: '추천순', near: '거리순', rate: '평점순', recent: '최근 방문순' };
@@ -29,14 +29,15 @@ const ytCount = r => { const m = String(r.평가 || '').match(/강추\s*(\d+)/);
 const rateNum = r => Math.max(r.나라 === '일본' ? 0 : parseFloat(r.주평점 || r.카카오평점) || 0, parseFloat(r.구글평점) || 0);
 /* ───── 점수 (정렬용) ─────
    평점: 카카오·구글을 각자 평균 대비 얼마나 높은지로 바꾸고 리뷰 수로 가중 평균. 리뷰 적으면 평균 쪽으로 당김.
-   레빗은 지금 값이 전부 3.9라 뺌 — 진짜 값 들어오면 여기에 추가 */
-const RATE_MEAN = { k: 4.0, g: 4.4, t: 3.5 }, RATE_PRIOR = 20, RATE_CAP = 500;   // t = 타베로그 (3.5면 잘하는 집)
+   레빗(r)은 리뷰 수가 없어서 리뷰 약 30개짜리 점수만큼의 무게(RATE_REVIT_W)로 넣음 — 리뷰 많은 카카오·구글이 있으면 그쪽이 더 크게 반영됨.
+   레빗 평균 3.4 = 시트 [레빗가이드]에 실제로 점수가 있는 77곳의 평균 3.39 (중앙값 3.37, 범위 3.05~4.32) */
+const RATE_MEAN = { k: 4.0, g: 4.4, t: 3.5, r: 3.4 }, RATE_PRIOR = 20, RATE_CAP = 500, RATE_REVIT_W = 30;   // t = 타베로그 (3.5면 잘하는 집)
 const num = v => { const n = parseFloat(String(v ?? '').replace(/,/g, '')); return isFinite(n) ? n : null; };
 function rateScore(r) {
   if (r._rs !== undefined) return r._rs;
   let sw = 0, ss = 0;
   const jp = r.나라 === '일본';
-  for (const [p, v, n] of [[jp ? 't' : 'k', r.주평점 || (jp ? r.타베로그평점 : r.카카오평점), r.주평점_리뷰수 || (jp ? r.타베로그리뷰수 : r.카카오리뷰수)], ['g', r.구글평점, r.구글_리뷰수 ?? r.구글리뷰수]]) {
+  for (const [p, v, n] of [[jp ? 't' : 'k', r.주평점 || (jp ? r.타베로그평점 : r.카카오평점), r.주평점_리뷰수 || (jp ? r.타베로그리뷰수 : r.카카오리뷰수)], ['g', r.구글평점, r.구글_리뷰수 ?? r.구글리뷰수], ['r', r.레빗점수, RATE_REVIT_W]]) {
     const x = num(v); if (x == null || x <= 0) continue;
     const c = num(n) || 0, m = RATE_MEAN[p];
     ss += ((x * c + m * RATE_PRIOR) / (c + RATE_PRIOR) - m) * (Math.min(c, RATE_CAP) + 1); sw += Math.min(c, RATE_CAP) + 1;
@@ -274,7 +275,7 @@ function drawList() {
   if (!S.data.db) { drawHead(0); box.replaceChildren(S.err ? stateBox('err', S.err) : stateBox('load')); return; }
   const rows = listRows();
   drawHead(rows.length);
-  const note = L.locErr ? locNotice() : S.src.db ? h('p', 'px-1 text-[12px] font-semibold text-toss-muted', S.src.db) : null;
+  const note = L.locErr || L.locBusy ? locNotice() : S.src.db ? h('p', 'px-1 text-[12px] font-semibold text-toss-muted', S.src.db) : null;
   if (!rows.length) return box.replaceChildren(...[note, stateBox('empty', L.mine && !pool().some(r => myRate(keyOf(r))) ? '아직 내 평점을 매긴 가게가 없어요. 가게 상세의 방문 기록에서 발자국으로 평점을 남겨 보세요.' : L.scope === 'near' ? '내 주변에 맞는 곳이 없어요. 전체 지역으로 바꿔 보세요.' : L.region ? `${regionName(L.region)}에 맞는 곳이 없어요. 다른 지역이나 조건으로 바꿔 보세요.` : '')].filter(Boolean));
   const list = rows.slice(0, L.shown).map(card);
   // 우리DB 다음에 유튜브 가게가 시작하는 곳에 구분 줄
@@ -315,6 +316,10 @@ function regionSheet() {
 }
 /** 위치 실패 안내 (사라지지 않음): 다시 시도 / 지역 고르기 */
 function locNotice() {
+  if (L.locBusy) return h('section', 'bg-toss-card rounded-3xl p-5 flex flex-col gap-3', [   // 찾는 동안 같은 자리를 잡아 둠 — 실패 카드가 나중에 끼어들며 목록을 밀지 않게 (모양은 Stitch 시안 오면 맞춤)
+    h('div', 'flex items-start gap-3', [h('div', 'w-12 h-12 rounded-2xl bg-toss-blue-soft text-toss-bluet flex items-center justify-center shrink-0', ic('near_me', 'text-[24px]')),
+      h('div', 'flex flex-col gap-1 min-w-0', [h('h2', 'text-[16px] font-bold text-toss-ink', '내 위치 찾는 중…'), h('p', 'text-[13px] text-toss-muted break-keep', '최대 15초 걸려요. 기다리기 싫으면 지역을 골라서 볼 수도 있어요.')])]),
+    h('div', 'grid grid-cols-2 gap-2', [btn('min-h-11 rounded-2xl bg-toss-blue text-white text-[14px] font-bold', '지역 고르기', regionSheet), btn('min-h-11 rounded-2xl bg-toss-fill text-toss-body text-[14px] font-bold', '그만 찾기', () => { L.locBusy = false; hideToast(); drawList(); })])]);
   return h('section', 'bg-toss-card rounded-3xl p-5 flex flex-col gap-3', [
     h('div', 'flex items-start gap-3', [h('div', 'w-12 h-12 rounded-2xl bg-toss-red-soft text-toss-red flex items-center justify-center shrink-0', ic('near_me', 'text-[24px]')),
       h('div', 'flex flex-col gap-1 min-w-0', [h('h2', 'text-[16px] font-bold text-toss-ink', '내 위치를 못 찾았어요'), h('p', 'text-[13px] text-toss-muted break-keep', L.locErr + ' 지역을 골라서 볼 수도 있어요.')])]),
@@ -324,11 +329,13 @@ function locNotice() {
 function goNear() {
   if (S.here) { L.scope = 'near'; L.region = ''; L.shown = PAGE; return drawList(); }
   if (!navigator.geolocation) return toast('이 브라우저는 위치를 못 써요');
-  toast('내 위치 찾는 중…');
+  L.locBusy = true; L.locErr = ''; drawList(); toast('내 위치 찾는 중…', null, null, true);
   navigator.geolocation.getCurrentPosition(p => {
+    if (!L.locBusy) return;   // 그만 찾기를 누른 뒤에 온 위치는 버림
+    L.locBusy = false; hideToast();
     S.here = [p.coords.latitude, p.coords.longitude];   // 위치는 이 화면 메모리에만, 어디에도 안 보냄
     L.scope = 'near'; L.region = ''; L.locErr = ''; L.rad = 10; L.radAuto = true; L.shown = PAGE; refresh();
-  }, err => { L.locErr = { 1: '위치 권한이 꺼져 있어요. 폰 설정에서 이 사이트의 위치를 허용해 주세요.', 2: '지금 위치를 잡지 못했어요. 잠시 뒤 다시 시도해 주세요.', 3: '위치를 찾는 데 시간이 너무 걸렸어요.' }[err.code] || '위치를 가져오지 못했어요.'; drawList(); },
+  }, err => { if (!L.locBusy) return; L.locBusy = false; hideToast(); L.locErr = { 1: '위치 권한이 꺼져 있어요. 폰 설정에서 이 사이트의 위치를 허용해 주세요.', 2: '지금 위치를 잡지 못했어요. 잠시 뒤 다시 시도해 주세요.', 3: '위치를 찾는 데 시간이 너무 걸렸어요.' }[err.code] || '위치를 가져오지 못했어요.'; drawList(); },
   { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
 }
 /* ───── 시트들 (Stitch v2_7) ───── */
@@ -442,7 +449,9 @@ function drawSearch(focus) {
   inp.addEventListener('blur', () => { saveRecentQ(); drawRecent(); });
   inp.addEventListener('keydown', e => { if (e.key === 'Enter') { saveRecentQ(); inp.blur(); drawRecent(); } });
   const rec = h('div', 'flex items-center gap-1.5 overflow-x-auto no-scrollbar');
-  const drawRecent = () => rec.replaceChildren(...(recent().length ? recent().map(q => h('span', 'shrink-0 h-8 pl-3 pr-1.5 rounded-full border border-toss-line bg-toss-card text-toss-body text-[12px] font-medium inline-flex items-center gap-0.5 whitespace-nowrap', [
+  let recSig = '';
+  const drawRecent = (force) => { const sig = JSON.stringify(recent()); if (!force && sig === recSig) return; recSig = sig; drawRecent_(); rec.scrollLeft = 0; };   // 같은 목록이면 다시 안 그림 (키보드가 내려가며 칩이 바뀌어 첫 탭이 씹히던 것)
+  const drawRecent_ = () => rec.replaceChildren(...(recent().length ? recent().map(q => h('span', 'shrink-0 h-8 pl-3 pr-1.5 rounded-full border border-toss-line bg-toss-card text-toss-body text-[12px] font-medium inline-flex items-center gap-0.5 whitespace-nowrap', [
     btn('', q, () => { SQ.q = q; inp.value = q; drawResults(); }),
     btn('w-5 h-5 rounded-full text-toss-muted inline-flex items-center justify-center', ic('close', 'text-[14px]'), () => { lsW('matjip.recent', recent().filter(x => x !== q)); drawRecent(); }, { 'aria-label': q + ' 지우기' })])) : [h('span', 'text-[12px] text-toss-muted', '아직 없어요')]));
   drawRecent();
@@ -465,7 +474,8 @@ function drawSearch(focus) {
 }
 function goNearThen(f) {
   if (!navigator.geolocation) return toast('이 브라우저는 위치를 못 써요');
-  navigator.geolocation.getCurrentPosition(p => { S.here = [p.coords.latitude, p.coords.longitude]; f(); }, () => toast('위치를 못 가져왔어요 (권한 확인)'), { timeout: 15000, maximumAge: 300000 });
+  toast('내 위치 찾는 중…', null, null, true);   // 7초 넘게 아무 반응 없던 것 — 끝날 때까지 남김
+  navigator.geolocation.getCurrentPosition(p => { hideToast(); S.here = [p.coords.latitude, p.coords.longitude]; f(); }, err => toast(err.code === 1 ? '위치 권한이 꺼져 있어요 — 폰 설정에서 허용해 주세요' : '위치를 못 가져왔어요. 잠시 뒤 다시 시도해 주세요'), { timeout: 15000, maximumAge: 300000 });
 }
 function sCard(r) {
   const p = parkOf(r), [mi] = menuLabel(r), L_ = locOf(r), k = keyOf(r);

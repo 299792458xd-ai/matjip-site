@@ -385,7 +385,11 @@ const fmtMin = m => m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ' ' + (m % 
 function legLine(l, mode) {
   const icon = { car: 'directions_car', walk: 'directions_walk', transit: 'directions_transit' }[mode] || 'directions_car';
   const t = l.ok && l.est ? `${mode === 'walk' ? '걸어서' : '대중교통'} 약 ${fmtMin(l.min)} · 직선 ${l.line}km (어림)` : l.ok ? `차로 ${l.min}분 · ${l.km}km 이동` + (l.toll ? ` · 통행료 ${won(l.toll)}원` : '') : l.line != null ? `직선 ${l.line}km · ${mode === 'walk' ? '도보' : '대중교통'} 시간은 길찾기에서` : `이동 시간 모름 (${l.why || '조회 실패'})`;
-  return h('div', 'flex items-center gap-2 px-5 text-[13px] font-semibold text-toss-muted tabular-nums', [ic(icon, 'text-[18px] text-toss-bluet'), h('span', 'break-keep', t)]);
+  const line = h('div', 'flex items-center gap-2 px-5 text-[13px] font-semibold text-toss-muted tabular-nums', [ic(icon, 'text-[18px] text-toss-bluet'), h('span', 'break-keep', t)]);
+  if (mode !== 'walk' || !l.ok || !l.est || l.min <= 60) return line;
+  const d = draft(), sw = (v, t, cls) => btn('h-7 px-2.5 rounded-xl text-[11.5px] font-bold ' + cls, t, () => switchMode(d, v));   // Stitch 12: 도보 1시간 넘으면 전환 제안
+  return h('div', 'flex flex-col gap-1.5', [line, h('div', 'mx-5 bg-toss-blue-soft rounded-2xl p-3 flex items-center justify-between gap-2', [h('span', 'text-[12px] font-bold text-toss-bluet break-keep', '도보 1시간이 넘는 구간이에요'),
+    h('div', 'flex items-center gap-1 shrink-0', [sw('transit', '대중교통', 'bg-toss-card text-toss-ink shadow-sm'), sw('car', '자동차', 'bg-toss-blue text-white')])])]);
 }
 function stopCard(s, i) {
   const d = draft(), r = d.result, [icon, box, ink] = look(s.kind), t = stopTime(i), gs = d.go && d.go.done[s.key];
