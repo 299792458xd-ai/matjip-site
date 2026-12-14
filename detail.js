@@ -5,7 +5,7 @@
 const DU = { key: '' };
 function duFor(r) {
   const k = keyOf(r);
-  if (DU.key !== k) Object.assign(DU, { key: k, sel: new Set(), qty: {}, ppl: 0, alg: new Set(), pay: new Set(), lang: 'bi', day: null, req: new Set(), listOpen: true, f: { date: today(), time: hhmm(), who: '', rate: 0, again: '', menu: '', memo: '' } });
+  if (DU.key !== k) Object.assign(DU, { key: k, sel: new Set(), qty: {}, ppl: 0, alg: new Set(), pay: new Set(), lang: 'bi', day: null, mode: null, req: new Set(), listOpen: true, f: { date: today(), time: hhmm(), who: '', rate: 0, again: '', menu: '', memo: '' } });
   return DU;
 }
 const WEEK = '월화수목금토일';   // Stitch 순서 (월~일)
@@ -98,7 +98,7 @@ function drawDetail() {
     btn('px-3.5 py-1.5 rounded-xl bg-toss-blue-soft text-toss-bluet text-[13px] font-bold', '+ 기록 남기기', () => formSec.scrollIntoView({ behavior: 'smooth', block: 'start' }))]), list, queueBtn(r)].filter(Boolean));
 
   /* ── 위치 · 주차 (여행 탭에서 고른 이동수단을 따라감 — Stitch 8) ── */
-  const mode = (typeof draft === 'function' && draft().mode) || 'car';
+  const mode = u.mode || (typeof draft === 'function' && draft().mode) || 'car';   // 이 화면에서 바꾸면 이 가게 길찾기에만 적용
   const aKo = addrKo(r) || (L_ ? '' : r.주소), aNat = addrNative(r);
   const parkTone = { shop: ['bg-toss-green-soft/75', 'text-toss-green'], near: ['bg-toss-red-soft/70', 'text-toss-red'], no: ['bg-toss-red-soft/70', 'text-toss-red'], unk: ['bg-toss-fill', 'text-toss-muted'] }[p.k];
   const cnt = r.식당주차_대수 || (p.t.match(/(\d+)대/) || [])[1];
@@ -112,16 +112,20 @@ function drawDetail() {
       mapBtn(`https://maps.apple.com/?q=${encodeURIComponent(nat || ko)}` + (isFinite(+r.위도) && +r.위도 ? `&ll=${(+r.위도).toFixed(6)},${(+r.경도).toFixed(6)}` : `&address=${q}`), 'map', 'text-toss-bluet', '애플 지도'),
       safe(r.타베로그) ? mapBtn(safe(r.타베로그), 'star', 'text-toss-star', '타베로그') : safe(r.레빗링크) ? mapBtn(safe(r.레빗링크), 'star', 'text-toss-star', '레빗가이드') : null].filter(Boolean)
     : [mapBtn(placeUrl('kakao', r), 'location_on', 'text-toss-star', '카카오맵'), mapBtn(placeUrl('naver', r), 'map', 'text-toss-green', '네이버 지도'), mapBtn(placeUrl('google', r), 'public', 'text-toss-body', '구글 지도')];
-  const copyAddr = aNat || aKo;
+  const copyAddr = aNat || aKo, aBox = aNat || (!L_ ? aKo : '');
   const locSec = sec([
     h('div', 'flex items-center justify-between', [h('h2', 'text-[17px] font-bold text-toss-ink inline-flex items-center gap-1.5', [mode !== 'car' ? ic(mode === 'walk' ? 'directions_walk' : 'directions_transit', 'text-[20px] text-toss-body') : null, h('span', '', mode === 'walk' ? '위치 · 도보 안내' : mode === 'transit' ? '위치 · 대중교통 안내' : '위치 · 주차 안내')].filter(Boolean)),
       copyAddr ? btn('px-2.5 py-1 rounded-xl bg-toss-fill text-toss-body text-[12px] font-bold inline-flex items-center gap-1', [ic('content_copy', 'text-[14px]'), h('span', '', aNat ? '현지어 주소 복사' : '주소 복사')], e => copy(copyAddr, '주소를 복사했어요', e.currentTarget)) : null]),
+    h('div', 'grid grid-cols-3 gap-1 p-1 rounded-2xl bg-toss-fill', [['car', 'directions_car', '자동차'], ['walk', 'directions_walk', '도보'], ['transit', 'directions_transit', '대중교통']].map(([v, i, t]) => {
+      const a = mode === v;
+      return btn('min-h-9 rounded-xl text-[13px] inline-flex items-center justify-center gap-1 transition-all duration-200 ' + (a ? 'bg-toss-card text-toss-ink font-bold shadow-sm' : 'text-toss-muted font-semibold'), [ic(i, 'text-[16px] ' + (a ? 'text-toss-bluet' : '')), h('span', '', t)], () => { u.mode = v; drawDetail(); }, { 'aria-pressed': String(a) });
+    }), { role: 'group', 'aria-label': '이동수단 선택' }),
     h('div', 'flex flex-col gap-2', [
       aKo || r.가는길 ? h('p', 'text-[15px] text-toss-ink font-medium break-keep', aKo + (r.가는길 ? (aKo ? ' ' : '') + `(${r.가는길})` : '')) : !aNat ? h('p', 'text-[15px] text-toss-muted font-medium', '주소 정보 없음') : null,
-      aNat ? h('div', 'pressable bg-toss-fill rounded-2xl p-3.5 flex items-center justify-between gap-3 cursor-pointer', [
-        h('div', 'flex flex-col gap-1 min-w-0 flex-1', [h('span', 'text-[11px] font-bold text-toss-muted inline-flex items-center gap-1 flex-wrap', [h('span', '', '택시·지도용 현지어 주소'), h('span', 'text-toss-bluet', '· 누르면 크게 보기')]),
-          h('p', 'text-[15px] font-bold text-toss-ink leading-snug break-keep', aNat)]),
-        btn('w-11 h-11 rounded-2xl bg-toss-card text-toss-navy shadow-sm inline-flex items-center justify-center shrink-0', ic('volume_up', 'text-[22px]'), e => { e.stopPropagation(); speak(aNat, L_.voice, e.currentTarget); }, { 'aria-label': '현지어 주소 듣기' })
+      aBox ? h('div', 'pressable bg-toss-fill rounded-2xl p-3.5 flex items-center justify-between gap-3 cursor-pointer', [
+        h('div', 'flex flex-col gap-1 min-w-0 flex-1', [h('span', 'text-[11px] font-bold text-toss-muted inline-flex items-center gap-1 flex-wrap', [h('span', '', aNat ? '택시·지도용 현지어 주소' : '택시·지도용 한국어 주소'), h('span', 'text-toss-bluet', '· 누르면 크게 보기')]),
+          h('p', 'text-[15px] font-bold text-toss-ink leading-snug break-keep', aBox)]),
+        btn('w-11 h-11 rounded-2xl bg-toss-card text-toss-navy shadow-sm inline-flex items-center justify-center shrink-0', ic('volume_up', 'text-[22px]'), e => { e.stopPropagation(); speak(aNat ? aNat : `${aKo}, ${ko}까지 가 주세요.`, aNat ? L_.voice : 'ko-KR', e.currentTarget); }, { 'aria-label': aNat ? '현지어 주소 듣기' : '한국어 주소 듣기' })
       ], { role: 'button', tabindex: '0', 'aria-label': '기사님께 보여줄 주소 크게 보기', on: { click: () => taxiSheet(r), keydown: e => { if (e.key === 'Enter') taxiSheet(r); } } }) : null
     ].filter(Boolean)),
     mode !== 'car' ? null : h('div', `${parkTone[0]} rounded-2xl p-3.5 flex items-start gap-2.5`, [ic('local_parking', `text-[20px] ${parkTone[1]} shrink-0 mt-0.5`),
@@ -156,7 +160,7 @@ function drawDetail() {
     ]),
     h('main', 'flex flex-col gap-3', [top, visitSec, locSec, menuSec, formSec, ytSec, h('div', 'h-4')].filter(Boolean)),
     h('div', 'fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-toss-card/90 backdrop-blur-xl border-t border-toss-line/80 rounded-t-3xl px-4 py-3 grid grid-cols-2 gap-2.5 z-20', [
-      btn('min-h-12 px-4 rounded-2xl bg-toss-blue-soft text-toss-bluet text-[15px] font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap', [ic('directions', 'text-[20px]'), h('span', '', L_ ? '현지 길찾기' : '길찾기')], () => goRoute(r)),
+      btn('min-h-12 px-4 rounded-2xl bg-toss-blue-soft text-toss-bluet text-[15px] font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap', [ic('directions', 'text-[20px]'), h('span', '', L_ ? '현지 길찾기' : '길찾기')], () => goRoute(r, mode)),
       tripBtn(r)
     ])
   );
@@ -176,7 +180,7 @@ function menuRow(r, u, m, i, L_, natFirst) {
         small ? h('span', 'text-[12.5px] text-toss-muted break-keep', small) : null])]),
     h('div', 'flex items-center gap-2 shrink-0', [
       m.price ? h('div', 'text-right tabular-nums', [h('span', 'font-bold text-toss-ink block', n != null && cur !== 'KRW' && L_ ? curText(n, cur) : m.price.replace(/\s+/g, '')), krw ? h('span', 'text-[11.5px] text-toss-muted', krw) : null]) : null,
-      L_ && m.nat ? btn('w-10 h-10 rounded-xl bg-toss-card text-toss-navy shadow-sm inline-flex items-center justify-center shrink-0', ic('volume_up', 'text-[20px]'), e => { e.stopPropagation(); speak(m.nat, L_.voice, e.currentTarget); }, { 'aria-label': (m.ko || m.nat) + ' 듣기' }) : null
+      (L_ ? m.nat : m.ko) ? btn('w-10 h-10 rounded-xl bg-toss-card text-toss-navy shadow-sm inline-flex items-center justify-center shrink-0', ic('volume_up', 'text-[20px]'), e => { e.stopPropagation(); L_ ? speak(m.nat, L_.voice, e.currentTarget) : speak(m.ko + ' 주세요.', 'ko-KR', e.currentTarget); }, { 'aria-label': (m.ko || m.nat) + ' 듣기' }) : null
     ].filter(Boolean))
   ], { role: 'button', tabindex: '0', 'aria-pressed': String(on), 'aria-label': (m.ko || m.nat) + (on ? ' 담음' : ' 담기') });
   const tog = () => { on ? u.sel.delete(i) : u.sel.add(i); drawDetail(); };
@@ -191,91 +195,94 @@ function orderSum(r, items, sel, qty) {
   picked.forEach(m => { const n = priceNum(m.price); if (n == null) { ok = false; return; } const c = curOf(m.price, r); if (cur && c !== cur) ok = false; cur = c; tot += n * m.n; });
   return { picked, tot: ok ? tot : null, cur };
 }
-/** 주문 문장: 인원 → 메뉴(수량) → 요청 → 알레르기 → 결제. 현지어 + 한국어 뜻 */
+/** 주문 문장: 인원 → 메뉴(수량) → 알레르기. 결제·계산서는 따로 pay (Stitch 12). 국내 가게는 한국어 = 현지어 */
+const PAYCH = [{ t: '카드 되나요', set: 'pay', i: 0 }, { t: '계산서 주세요', set: 'req', i: 3 }, { t: '따로 계산', set: 'pay', i: 2 }];
 function orderText(r, items, u) {
-  const L_ = locOf(r), X = extraOf(L_), { picked } = orderSum(r, items, u.sel, u.qty);
-  const end = t => /[。.!?？！]$/.test(t) || /[ก-๙]$/.test(t) ? t : /[a-zà-ÿ]$/i.test(t) ? t + '.' : t + '。';
+  const L0 = locOf(r), lo = L0 || KR, X = extraOf(lo), { picked } = orderSum(r, items, u.sel, u.qty);
+  const end = t => /[。.!?？！]$/.test(t) || /[ก-๙]$/.test(t) ? t : /[a-zà-ÿ]$/i.test(t) ? t + '.' : /[가-힣]$/.test(t) ? t + '.' : t + '。';
   const nats = picked.map(m => m.n > 1 ? X.qty(m.nat || m.ko, m.n) : m.nat || m.ko), kos = picked.map(m => (m.ko || m.nat) + (m.n > 1 ? ` ${m.n}개` : ''));
-  const req = [...u.req].sort(), BILL = 3;   // 계산서·결제는 주문이 끝난 뒤 말이라 줄을 바꿔 따로
-  const nat = [[u.ppl ? X.ppl(u.ppl) : '', picked.length ? L_.lang.order(nats.join(L_.lang.sep)) : ''].concat(req.filter(i => i !== BILL).map(i => end(L_.lang.req[i])), [...u.alg].sort().map(i => X.alg(X.algs[i]))),
-    req.filter(i => i === BILL).map(i => end(L_.lang.req[i])).concat([...u.pay].sort().map(i => X.pay[i]))].map(g => g.filter(Boolean).join(' ')).filter(Boolean).join('\n');
-  const ko = [[u.ppl ? `${u.ppl}명이에요.` : '', picked.length ? kos.join(', ') + ' 주세요.' : ''].concat(req.filter(i => i !== BILL).map(i => REQ_KO[i] + '.'), [...u.alg].sort().map(i => `${ALG_KO[i]} 알레르기가 있어요.`)),
-    req.filter(i => i === BILL).map(i => REQ_KO[i] + '.').concat([...u.pay].sort().map(i => PAY_KO[i]))].map(g => g.filter(Boolean).join(' ')).filter(Boolean).join('\n');
-  return { nat, ko };
+  const alg = [...u.alg].sort();
+  const nat = [u.ppl ? X.ppl(u.ppl) : '', picked.length ? lo.lang.order(nats.join(lo.lang.sep)) : ''].concat(alg.map(i => X.alg(X.algs[i]))).filter(Boolean).join(' ');
+  const ko = !L0 ? '' : [u.ppl ? `${u.ppl}명이에요.` : '', picked.length ? kos.join(', ') + ' 주세요.' : ''].concat(alg.map(i => `${ALG_KO[i]} 알레르기가 있어요.`)).filter(Boolean).join(' ');
+  const pc = PAYCH.filter(c => u[c.set].has(c.i));
+  const pay = { nat: pc.map(c => c.set === 'pay' ? X.pay[c.i] : end(lo.lang.req[c.i])).join(' '), ko: !L0 ? '' : pc.map(c => c.set === 'pay' ? PAY_KO[c.i] : REQ_KO[c.i] + '.').join(' ') };
+  return { nat, ko, pay };
 }
 function orderCard(r, u, items, L_) {
   if (!u.sel.size) return null;
-  const { picked, tot, cur } = orderSum(r, items, u.sel, u.qty);
+  const lo = L_ || KR, { picked, tot, cur } = orderSum(r, items, u.sel, u.qty);
   const totT = tot == null ? '' : cur === 'KRW' ? won(tot) + '원' : curText(tot, cur);
-  if (!L_) return h('div', 'bg-toss-blue-soft/70 rounded-2xl p-3.5 flex items-center justify-between gap-2 tabular-nums', [
-    h('div', 'flex flex-col gap-0.5 min-w-0', [h('span', 'text-[12px] font-bold text-toss-navy inline-flex items-center gap-1', [ic('receipt_long', 'text-[15px] shrink-0'), h('span', '', `담은 메뉴 ${picked.length}개`)]),
-      h('p', 'text-[13px] font-semibold text-toss-ink truncate', picked.map(m => m.ko).join(', '))]),
-    totT ? h('span', 'text-[16px] font-bold text-toss-navy shrink-0', totT) : null]);
   const t = orderText(r, items, u);
-  const box = h('div', 'pressable bg-toss-blue-soft/70 rounded-2xl p-3.5 flex flex-col gap-2.5 cursor-pointer', [
-    h('div', 'flex items-center justify-between gap-2', [
-      h('span', 'text-[12px] font-bold text-toss-navy inline-flex items-center gap-1 tabular-nums min-w-0', [ic('receipt_long', 'text-[15px] shrink-0'), h('span', 'truncate', `담은 메뉴 ${picked.length}개` + (totT ? ' · ' + totT : ''))]),
+  const sm = e => { e.stopPropagation(); };
+  const box = h('div', 'pressable bg-toss-blue-soft/70 rounded-2xl p-3.5 flex flex-col gap-2 cursor-pointer', [
+    h('span', 'text-[12px] font-bold text-toss-navy inline-flex items-center gap-1 tabular-nums flex-wrap', [ic('receipt_long', 'text-[15px] shrink-0'), h('span', '', `담은 메뉴 ${picked.length}개` + (totT ? ' · ' + totT : '')), h('span', 'text-toss-bluet shrink-0', '· 누르면 크게 보기')]),
+    h('p', 'text-[15px] font-bold text-toss-ink leading-snug break-keep whitespace-pre-line', t.nat || '인원·메뉴를 정하면 문장이 나와요'),
+    h('div', 'flex items-end justify-between gap-2 pt-0.5', [
+      h('p', 'text-[12px] text-toss-body leading-snug min-w-0 break-keep', L_ ? t.ko : '점원에게 주문서를 크게 보여줄 수 있어요'),
       h('div', 'flex items-center gap-1.5 shrink-0', [
-        btn('min-h-9 px-2.5 rounded-xl bg-toss-card text-toss-navy text-[12px] font-bold inline-flex items-center gap-1 shadow-sm whitespace-nowrap', [ic('volume_up', 'text-[16px]'), h('span', '', '듣기')], e => { e.stopPropagation(); speak(t.nat, L_.voice, e.currentTarget); }, { 'aria-label': '주문 문장 듣기' }),
-        btn('min-h-9 px-2.5 rounded-xl bg-toss-card text-toss-navy text-[12px] font-bold inline-flex items-center gap-1 shadow-sm whitespace-nowrap', [ic('content_copy', 'text-[15px]'), h('span', '', '복사')], e => { e.stopPropagation(); copy(t.nat, '주문 문장을 복사했어요', e.currentTarget); })])]),
-    h('p', 'text-[15px] font-bold text-toss-ink leading-snug break-keep whitespace-pre-line', t.nat),
-    h('p', 'text-[12px] text-toss-body break-keep', [t.ko + ' ', h('span', 'text-toss-bluet font-bold whitespace-nowrap', '· 누르면 크게 보기')])
+        btn('min-h-8 px-2.5 rounded-xl bg-toss-card text-toss-navy text-[12px] font-bold inline-flex items-center gap-1 shadow-sm whitespace-nowrap', [ic('volume_up', 'text-[15px]'), h('span', '', '듣기')], e => { sm(e); speak(t.nat, lo.voice, e.currentTarget); }, { 'aria-label': '주문 문장 듣기' }),
+        btn('min-h-8 px-2.5 rounded-xl bg-toss-card text-toss-navy text-[12px] font-bold inline-flex items-center gap-1 shadow-sm whitespace-nowrap', [ic('content_copy', 'text-[14px]'), h('span', '', '복사')], e => { sm(e); copy(t.nat, '주문 문장을 복사했어요', e.currentTarget); })])])
   ], { role: 'button', tabindex: '0', 'aria-label': '점원에게 보여줄 주문서 크게 보기' });
   box.addEventListener('click', () => clerkSheet(r)); box.addEventListener('keydown', e => { if (e.key === 'Enter') clerkSheet(r); });
   return box;
 }
-/** 점원에게 보여주는 주문서 (전체 화면 · 큰 글씨) */
+/** 점원에게 보여주는 주문서 (가운데 모달 · Stitch 12). 해외·국내 같은 구조 */
 function clerkSheet(r) {
-  const u = duFor(r), L_ = locOf(r), X = extraOf(L_), items = menuItems(r);
-  const chips = (ko, set, redraw) => h('div', 'flex flex-wrap gap-1.5', ko.map((x, i) => { const a = set.has(i);
-    return btn('px-3 py-2 rounded-xl text-[13px] whitespace-nowrap ' + (a ? 'bg-toss-act text-toss-act-ink border border-toss-act-line font-bold' : 'bg-toss-fill text-toss-body border border-transparent font-semibold'), x, () => { a ? set.delete(i) : set.add(i); redraw(); }, { 'aria-pressed': String(a) }); }));
-  const step = (v, set, label) => h('div', 'inline-flex items-center gap-1 bg-toss-fill rounded-xl p-1', [
-    btn('w-9 h-9 rounded-lg bg-toss-card text-toss-ink text-[18px] font-bold shadow-sm', '−', () => set(Math.max(0, v - 1)), { 'aria-label': label + ' 줄이기' }),
-    h('span', 'min-w-[44px] text-center text-[15px] font-bold text-toss-ink tabular-nums', String(v)),
-    btn('w-9 h-9 rounded-lg bg-toss-card text-toss-ink text-[18px] font-bold shadow-sm', '+', () => set(Math.min(30, v + 1)), { 'aria-label': label + ' 늘리기' })]);
+  const u = duFor(r), L0 = locOf(r), lo = L0 || KR, items = menuItems(r);
+  const chip = (t, a, fn) => btn('px-3 py-1.5 rounded-xl text-[12px] whitespace-nowrap ' + (a ? 'bg-toss-blue-soft text-toss-navy border border-toss-blue/40 font-bold' : 'bg-toss-fill text-toss-body border border-transparent font-semibold'), t, fn, { 'aria-pressed': String(a) });
+  const pill = (icon, t, fn, cls) => btn(cls || 'h-7 px-2 rounded-full bg-toss-card text-toss-navy text-[11px] font-bold inline-flex items-center gap-1 shrink-0 shadow-sm whitespace-nowrap', [ic(icon, 'text-[13px]'), h('span', '', t)], fn);
+  const step = (v, set, label, fmt, small) => h('div', 'flex items-center gap-2.5 tabular-nums', [
+    btn('w-8 h-8 rounded-xl ' + (small ? 'bg-toss-fill' : 'bg-toss-card shadow-sm') + ' text-toss-ink font-bold inline-flex items-center justify-center', '−', () => set(Math.max(0, v - 1)), { 'aria-label': label + ' 줄이기' }),
+    h('span', 'text-[14px] font-bold text-toss-ink ' + (small ? 'min-w-[20px]' : 'min-w-[32px]') + ' text-center', fmt ? fmt(v) : String(v)),
+    btn('w-8 h-8 rounded-xl ' + (small ? 'bg-toss-fill' : 'bg-toss-card shadow-sm') + ' text-toss-ink font-bold inline-flex items-center justify-center', '+', () => set(Math.min(30, v + 1)), { 'aria-label': label + ' 늘리기' })]);
+  const reset = confirmBtn('clerk:' + u.key, 'h-8 px-2.5 rounded-full bg-toss-fill text-toss-body text-[12px] font-bold inline-flex items-center gap-1 whitespace-nowrap', '처음부터', '한 번 더', () => {
+    const back = { sel: new Set(u.sel), qty: Object.assign({}, u.qty), ppl: u.ppl, alg: new Set(u.alg), pay: new Set(u.pay), req: new Set(u.req) };
+    Object.assign(u, { sel: new Set(), qty: {}, ppl: 0, alg: new Set(), pay: new Set(), req: new Set() }); drawDetail(); draw();
+    toast('주문서를 비웠어요', '되돌리기', () => { Object.assign(u, back); drawDetail(); if (SHEET) draw(); });
+  });
   const draw = () => {
     const { picked, tot, cur } = orderSum(r, items, u.sel, u.qty), t = orderText(r, items, u);
     const totK = tot != null && cur !== 'KRW' ? krwText(toKrw(tot, cur)) : '';
-    const sec = (title, kid) => h('div', 'flex flex-col gap-2', [h('span', 'text-[12px] font-bold text-toss-muted', title), kid]);
     const body = [
-      h('div', 'bg-toss-blue-soft/80 rounded-2xl p-5 flex flex-col gap-3', [
-        h('p', 'text-[26px] font-bold text-toss-ink leading-snug break-keep whitespace-pre-line', t.nat || '메뉴를 담거나 아래에서 골라 주세요'),
-        t.ko ? h('div', 'flex items-start justify-between gap-2', [h('p', 'text-[14px] text-toss-body break-keep whitespace-pre-line', t.ko), btn('shrink-0 px-2 py-1 rounded-lg text-[12px] font-bold text-toss-navy inline-flex items-center gap-0.5', [ic('volume_up', 'text-[15px]'), h('span', '', '한국어')], e => speak(t.ko, 'ko-KR', e.currentTarget), { 'aria-label': '한국어로 듣기' })]) : null,
-        h('div', 'grid grid-cols-2 gap-2', [
-          btn('min-h-12 rounded-2xl bg-toss-blue text-white text-[15px] font-bold inline-flex items-center justify-center gap-1.5', [ic('volume_up', 'text-[20px]'), h('span', '', L_.lang.name + ' 듣기')], () => speak(t.nat, L_.voice)),
-          btn('min-h-12 rounded-2xl bg-toss-card text-toss-ink text-[15px] font-bold inline-flex items-center justify-center gap-1.5 shadow-sm', [ic('content_copy', 'text-[19px]'), h('span', '', '복사')], e => copy(t.nat, '주문서를 복사했어요', e.currentTarget))])
+      h('div', 'bg-toss-blue-soft/80 rounded-2xl p-4 flex flex-col gap-2', [
+        h('p', 'text-[18px] font-bold text-toss-ink leading-snug break-keep whitespace-pre-line', t.nat || '메뉴를 담거나 인원을 정해 주세요'),
+        t.ko ? h('div', 'flex items-center justify-between gap-2', [h('p', 'text-[12.5px] text-toss-body min-w-0 flex-1 break-keep', t.ko), pill('volume_up', '한국어', e => speak(t.ko, 'ko-KR', e.currentTarget))]) : null,
+        h('div', 'mt-1 grid grid-cols-2 gap-2', [
+          btn('min-h-11 rounded-xl bg-toss-blue text-white text-[14px] font-bold inline-flex items-center justify-center gap-1.5', [ic('volume_up', 'text-[19px]'), h('span', '', lo.lang.name + ' 듣기')], e => speak(t.nat, lo.voice, e.currentTarget)),
+          btn('min-h-11 rounded-xl bg-toss-card text-toss-ink text-[14px] font-bold inline-flex items-center justify-center gap-1.5 shadow-sm', [ic('content_copy', 'text-[18px]'), h('span', '', '주문서 복사')], e => copy(t.nat, '주문서를 복사했어요', e.currentTarget))])
       ].filter(Boolean)),
+      h('div', 'flex items-center justify-between bg-toss-fill rounded-2xl px-3.5 py-2.5', [h('span', 'text-[13px] font-bold text-toss-ink', '인원'), step(u.ppl, v => { u.ppl = v; drawDetail(); draw(); }, '인원', v => v ? v + '명' : '안 넣음')]),
       picked.length ? h('div', 'flex flex-col divide-y divide-toss-line', picked.map(m => { const n = priceNum(m.price), c = m.price ? curOf(m.price, r) : '';
-        return h('div', 'py-3 flex items-center justify-between gap-2', [h('div', 'flex flex-col gap-0.5 min-w-0 flex-1', [h('span', 'text-[20px] font-bold text-toss-ink leading-snug break-keep', m.nat || m.ko),
-          h('span', 'text-[13px] font-medium text-toss-body break-keep', join(m.nat ? m.ko : '', n != null ? curText(n, c) + (c !== 'KRW' && toKrw(n, c) ? ` (${krwText(toKrw(n, c))})` : '') : ''))]),
-          h('div', 'flex flex-col items-end gap-1.5 shrink-0', [step(m.n, v => { if (v === 0) u.sel.delete(m.i); else u.qty[m.i] = v; drawDetail(); draw(); }, (m.ko || m.nat) + ' 수량')])]); })) : null,
+        const sub = join(L0 && m.nat ? m.ko : '', n != null ? (c === 'KRW' ? won(n) + '원' : curText(n, c) + (toKrw(n, c) ? ` (${krwText(toKrw(n, c))})` : '')) : '');
+        return h('div', 'py-2.5 flex items-center justify-between gap-2', [h('div', 'flex flex-col gap-0.5 min-w-0 flex-1', [h('span', 'text-[16px] font-bold text-toss-ink leading-snug break-keep', m.nat || m.ko), sub ? h('span', 'text-[12.5px] font-medium text-toss-body break-keep', sub) : null]),
+          step(m.n, v => { if (v === 0) u.sel.delete(m.i); else u.qty[m.i] = v; drawDetail(); draw(); }, (m.ko || m.nat) + ' 수량', null, true)]); })) : null,
       tot != null ? h('div', 'bg-toss-fill rounded-2xl px-4 py-3 flex items-center justify-between tabular-nums', [h('span', 'text-[14px] font-bold text-toss-body', '예상 합계'),
-        h('div', 'text-right', [h('span', 'text-[20px] font-bold text-toss-ink', cur === 'KRW' ? won(tot) + '원' : curText(tot, cur)), totK ? h('span', 'text-[12px] text-toss-muted ml-1', `(${totK})`) : null])]) : null,
-      h('div', 'flex items-center justify-between gap-3', [h('span', 'text-[12px] font-bold text-toss-muted', ['인원 ', h('span', 'font-medium', u.ppl ? '' : '(0이면 안 넣음)')]), step(u.ppl, v => { u.ppl = v; draw(); }, '인원')]),
-      sec('자주 쓰는 요청', chips(REQ_KO, u.req, () => { drawDetail(); draw(); })),
-      sec('알레르기', chips(ALG_KO, u.alg, draw)),
-      sec('결제', chips(PAY_KO, u.pay, draw))
+        h('div', 'text-right', [h('span', 'text-[18px] font-bold text-toss-ink', cur === 'KRW' ? won(tot) + '원' : curText(tot, cur)), totK ? h('span', 'text-[12px] text-toss-muted ml-1', `(${totK})`) : null])]) : null,
+      h('div', 'flex flex-col gap-2', [h('span', 'text-[12px] font-bold text-toss-muted', '알레르기 빼기 요청'),
+        h('div', 'flex flex-wrap gap-1.5', ['땅콩', '갑각류', '우유', '밀', '달걀'].map((x, i) => chip(x, u.alg.has(i), () => { u.alg.has(i) ? u.alg.delete(i) : u.alg.add(i); drawDetail(); draw(); })))]),
+      h('div', 'border-t border-toss-line pt-3 flex flex-col gap-2', [
+        h('div', 'flex items-center justify-between', [h('span', 'text-[12px] font-bold text-toss-muted', '계산서 · 결제 문장 (계산할 때)'),
+          t.pay.nat ? pill('volume_up', '듣기', e => speak(t.pay.nat, lo.voice, e.currentTarget), 'h-7 px-2.5 rounded-full bg-toss-blue-soft text-toss-bluet text-[11.5px] font-bold inline-flex items-center gap-1') : null]),
+        h('div', 'flex flex-wrap gap-1.5', PAYCH.map(c => chip(c.t, u[c.set].has(c.i), () => { const s = u[c.set]; s.has(c.i) ? s.delete(c.i) : s.add(c.i); drawDetail(); draw(); }))),
+        t.pay.nat ? h('div', 'bg-toss-fill rounded-2xl px-3.5 py-2.5 flex flex-col gap-1', [h('p', 'text-[15px] font-bold text-toss-ink break-keep', t.pay.nat),
+          t.pay.ko ? h('div', 'flex items-center justify-between gap-2', [h('p', 'text-[12px] text-toss-body break-keep', t.pay.ko), pill('volume_up', '한국어', e => speak(t.pay.ko, 'ko-KR', e.currentTarget))]) : null].filter(Boolean)) : null
+      ].filter(Boolean))
     ].filter(Boolean);
-    body.push(h('div', 'flex justify-center pt-1', confirmBtn('clerk:' + u.key, 'px-4 py-2 rounded-xl bg-toss-fill text-toss-body text-[13px] font-bold', '처음부터', '한 번 더 누르면 다 비워요', () => {   // 초기화 (위치·모양은 Stitch 시안 오면 맞춤)
-      const back = { sel: new Set(u.sel), qty: Object.assign({}, u.qty), ppl: u.ppl, alg: new Set(u.alg), pay: new Set(u.pay), req: new Set(u.req) };
-      Object.assign(u, { sel: new Set(), qty: {}, ppl: 0, alg: new Set(), pay: new Set(), req: new Set() }); drawDetail(); draw();
-      toast('주문서를 비웠어요', '되돌리기', () => { Object.assign(u, back); drawDetail(); if (SHEET) draw(); });
-    })));
-    sheet('담은 메뉴 · ' + (nameNative(r) || fullName(r)), '점원에게 보여주는 주문서', body, { center: true, full: true, onClose: () => drawDetail() });   // 닫으면 상세 미리보기도 같은 내용으로
+    sheet('담은 메뉴 · ' + (nameNative(r) || fullName(r)), '점원에게 보여주는 주문서' + (L0 ? '' : ' · 크게 보기'), body, { center: true, onClose: () => drawDetail(), action: reset });   // 닫으면 상세 미리보기도 같은 내용으로
   };
   draw();
 }
 /** 기사님께 보여주는 주소 (가운데 크게) */
 function taxiSheet(r) {
-  const L_ = locOf(r), aNat = addrNative(r), nat = nameNative(r) || fullName(r);
-  const line = L_.lang.taxi(nat), say = aNat + (L_.lang.sep === '、' ? '、' : ', ') + line;
+  const L_ = locOf(r), lo = L_ || KR, aNat = L_ ? addrNative(r) : addrKo(r) || r.주소 || '', nat = nameNative(r) || fullName(r);
+  const line = lo.lang.taxi(nat), say = aNat + (lo.lang.sep === '、' ? '、' : ', ') + line;
   sheet(fullName(r), '기사님께 보여주는 주소', [
     h('div', 'bg-toss-blue-soft/80 rounded-2xl p-4 flex flex-col gap-2', [
       h('p', 'text-[22px] font-bold text-toss-ink leading-snug select-all break-keep', aNat),
-      h('p', 'text-[14px] font-semibold text-toss-body break-keep', line),
-      h('div', 'flex items-start justify-between gap-2', [h('p', 'text-[12px] text-toss-muted break-keep', join(addrKo(r), '') + ` (${fullName(r)}까지 가 주세요)`), btn('shrink-0 px-2 py-1 rounded-lg text-[12px] font-bold text-toss-navy inline-flex items-center gap-0.5', [ic('volume_up', 'text-[15px]'), h('span', '', '한국어')], e => speak(join(addrKo(r), '') + ` ${fullName(r)}까지 가 주세요`, 'ko-KR', e.currentTarget), { 'aria-label': '한국어로 듣기' })])]),
+      h('p', 'text-[14px] font-semibold text-toss-body break-keep', line + (!L_ && r.가는길 ? ` (${r.가는길})` : '')),
+      L_ ? h('div', 'flex items-start justify-between gap-2', [h('p', 'text-[12px] text-toss-muted break-keep', join(addrKo(r), '') + ` (${fullName(r)}까지 가 주세요)`), btn('shrink-0 px-2 py-1 rounded-lg text-[12px] font-bold text-toss-navy inline-flex items-center gap-0.5', [ic('volume_up', 'text-[15px]'), h('span', '', '한국어')], e => speak(join(addrKo(r), '') + ` ${fullName(r)}까지 가 주세요`, 'ko-KR', e.currentTarget), { 'aria-label': '한국어로 듣기' })]) : null].filter(Boolean)),
     h('div', 'grid grid-cols-2 gap-2', [
-      btn('min-h-11 rounded-2xl bg-toss-blue text-white text-[14px] font-bold inline-flex items-center justify-center gap-1.5', [ic('volume_up', 'text-[18px]'), h('span', '', L_.lang.name + '로 들려주기')], () => speak(say, L_.voice)),
+      btn('min-h-11 rounded-2xl bg-toss-blue text-white text-[14px] font-bold inline-flex items-center justify-center gap-1.5', [ic('volume_up', 'text-[18px]'), h('span', '', L_ ? lo.lang.name + '로 들려주기' : '한국어로 들려주기')], e => speak(say, lo.voice, e.currentTarget)),
       btn('min-h-11 rounded-2xl bg-toss-fill text-toss-ink text-[14px] font-bold inline-flex items-center justify-center gap-1.5', [ic('content_copy', 'text-[18px]'), h('span', '', '주소 복사')], () => copy(aNat, '주소를 복사했어요'))])
   ], { center: true });
 }

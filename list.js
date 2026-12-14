@@ -187,7 +187,7 @@ function card(r) {
   return c;
 }
 /** 길찾기: 국내는 기본 지도 앱, 해외는 구글 지도 (현지 길찾기) */
-const goRoute = r => { const m = (typeof draft === 'function' && draft().mode) || 'car'; openUrl(abroad(r) ? routeUrl(Object.assign(ptOf(r), { name: nameNative(r) || fullName(r), addr: addrNative(r) || r.주소 || '' }), m, 'google') : routeUrl(ptOf(r), m)); };   // 이동수단 전역 (Stitch 8)
+const goRoute = (r, mode) => { const m = mode || (typeof draft === 'function' && draft().mode) || 'car'; openUrl(abroad(r) ? routeUrl(Object.assign(ptOf(r), { name: nameNative(r) || fullName(r), addr: addrNative(r) || r.주소 || '' }), m, 'google') : routeUrl(ptOf(r), m)); };   // 이동수단 전역 (Stitch 8)
 /** 여행 + (담기면 인디고 틴트 '일정에 추가됨') */
 function tripBtn(r, big) {
   const on = tripHas(r);

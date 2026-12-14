@@ -3,7 +3,7 @@
    데이터는 이 파일에 없음. 맛집사이트.gs 웹 앱에서 열쇠로 받음.
    오프라인 저장(IndexedDB)은 '이 기기에 저장'을 켠 기기에서만, 열쇠가 막히거나 [지우기] 하면 같이 지움 */
 
-const VER = '1.2.1';   // 사이트 파일 버전
+const VER = '1.2.2';   // 사이트 파일 버전
 const SKEY = 'matjip.conn', PKEY = 'matjip.pending';
 const URL_OK = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]{20,}\/exec$/;
 const KEY_OK = /^[A-Za-z0-9_-]{43}$/;
@@ -299,7 +299,7 @@ function sheet(title, label, body, opt) {
     const panel = h('section', 'modal-in pointer-events-auto w-full max-w-md bg-toss-card flex flex-col gap-4 overflow-y-auto ' + (opt.full ? 'h-[100dvh] max-h-[100dvh] p-5 pt-6' : 'rounded-3xl p-5 shadow-2xl max-h-[90vh]'), [
       h('div', 'flex items-center justify-between gap-2', [
         h('div', 'flex flex-col min-w-0', [label ? h('span', 'text-[12px] font-bold text-toss-bluet', label) : null, h('h2', 'text-[18px] font-bold text-toss-ink break-keep', title)]),
-        btn('w-9 h-9 rounded-full bg-toss-fill text-toss-body inline-flex items-center justify-center shrink-0', ic('close', 'text-[20px]'), () => closeSheet(), { 'aria-label': '닫기' })])
+        h('div', 'flex items-center gap-1.5 shrink-0', [opt.action || null, btn('w-9 h-9 rounded-full bg-toss-fill text-toss-body inline-flex items-center justify-center shrink-0', ic('close', 'text-[20px]'), () => closeSheet(), { 'aria-label': '닫기' })].filter(Boolean))])
     ].concat(body), { role: 'dialog', 'aria-modal': 'true', 'aria-label': typeof title === 'string' ? title : title.textContent });
     box = h('div', 'fixed inset-0 z-40 flex items-center justify-center pointer-events-none max-w-md mx-auto ' + (opt.full ? 'p-0' : 'p-3'), panel);   // full: 점원에게 보여줄 땐 화면 가득
     back.className = 'scrim-in fixed inset-0 bg-toss-ink/65 backdrop-blur-sm z-30 max-w-md mx-auto';

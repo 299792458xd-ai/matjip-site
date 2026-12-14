@@ -18,6 +18,9 @@ const LANG = {
   pt: { name: '포르투갈어', sep: ', ', order: s => `Queria ${s}, por favor.`, taxi: n => `Leve-me a ${n}, por favor.`, req: ['Pouco picante, por favor', 'Sem coentro, por favor', 'Água, por favor', 'A conta, por favor'] }
 };
 const REQ_KO = ['덜 맵게', '고수 빼주세요', '물 주세요', '계산서 주세요'];
+/* 국내 가게도 해외 주문서와 같은 구조 (Stitch 12): 한국어를 '현지어'로 취급 */
+LANG.ko = { name: '한국어', sep: ', ', order: s => `${s} 주세요.`, taxi: n => `${n}까지 가 주세요.`, req: REQ_KO };
+const KR = { voice: 'ko-KR', lang: LANG.ko, cur: 'KRW', tip: '' };
 /* 주문 화면 더하기 (아이디어 4): 인원 · 알레르기 · 결제 문장. 순서: 땅콩, 갑각류, 우유, 밀, 달걀 / 카드, 현금, 따로 */
 const ALG_KO = ['땅콩', '갑각류(새우·게)', '우유', '밀', '달걀'], PAY_KO = ['카드 되나요?', '현금으로 낼게요.', '따로 계산할 수 있나요?'];
 const EXTRA = {
@@ -34,6 +37,7 @@ const EXTRA = {
   es: { ppl: n => `Una mesa para ${n}, por favor.`, alg: x => `Soy alérgico ${x}.`, algs: ['al cacahuete', 'al marisco', 'a la leche', 'al trigo', 'al huevo'], pay: ['¿Puedo pagar con tarjeta?', 'Pago en efectivo.', '¿Podemos pagar por separado?'], qty: (s, n) => `${n} ${s}` },
   pt: { ppl: n => `Uma mesa para ${n}, por favor.`, alg: x => `Sou alérgico ${x}.`, algs: ['a amendoim', 'a frutos do mar', 'a leite', 'a trigo', 'a ovo'], pay: ['Posso pagar com cartão?', 'Vou pagar em dinheiro.', 'Podemos pagar separado?'], qty: (s, n) => `${n} ${s}` }
 };
+EXTRA.ko = { ppl: n => `${n}명이에요.`, alg: x => `${x} 알레르기가 있어요.`, algs: ALG_KO, pay: ['카드 되나요?', '현금으로 낼게요.', '따로 계산할 수 있나요?'], qty: (s, n) => `${s} ${n}개` };
 const extraOf = L_ => EXTRA[Object.keys(LANG).find(k => LANG[k] === L_.lang)] || EXTRA.en;
 /* 나라 → [음성 언어, 문장 언어, 화폐, 기본 팁 안내]. 목록에 없는 나라는 영어·달러 없이 */
 const LOC = {
