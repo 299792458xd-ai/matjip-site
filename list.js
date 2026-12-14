@@ -240,10 +240,10 @@ function drawHead(n) {
       quad('sort', SORT_SHORT[L.sort] + ' ▾', L.sort !== 'rec', sortSheet),
       quad('local_parking', L.park === 'near' ? '공영 포함' : '주차', !!L.park, () => { L.park = !L.park ? true : L.park === true ? 'near' : false; L.shown = PAGE; drawList(); })   // 누를 때마다: 가게 주차 → 인근 공영 포함 → 끔
     ]),
-    h('div', 'flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5', CULTS.map(([v, t, i]) => {
+    h('div', 'relative', [h('div', 'flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5 pr-8', CULTS.map(([v, t, i]) => {
       const on = L.cult === v;
       return btn('shrink-0 h-9 px-3 rounded-full text-[12px] inline-flex items-center gap-1 ' + (on ? 'bg-toss-sel text-toss-sel-ink font-bold' : 'bg-toss-fill text-toss-ink font-semibold'), [ic(i, 'text-[15px]'), h('span', '', t)], () => { L.cult = v; L.shown = PAGE; drawList(); }, { 'aria-pressed': String(on) });
-    })),
+    })), h('div', 'pointer-events-none absolute right-0 top-0 bottom-0 w-10 bg-gradient-to-l from-toss-card via-toss-card/85 to-transparent flex items-center justify-end pr-0.5', ic('chevron_right', 'text-[18px] text-toss-muted'), { 'aria-hidden': 'true' })]),
     chips.length ? h('div', 'flex items-center justify-between gap-2 pt-2 border-t border-toss-line', [
       h('div', 'flex items-center gap-1.5 overflow-x-auto no-scrollbar', [h('span', 'text-[11px] font-bold text-toss-muted shrink-0 mr-0.5', '적용됨')].concat(chips)),
       btn('shrink-0 text-[12px] font-semibold text-toss-muted whitespace-nowrap', '초기화', resetFilters)
@@ -316,10 +316,10 @@ function regionSheet() {
 }
 /** 위치 실패 안내 (사라지지 않음): 다시 시도 / 지역 고르기 */
 function locNotice() {
-  if (L.locBusy) return h('section', 'bg-toss-card rounded-3xl p-5 flex flex-col gap-3', [   // 찾는 동안 같은 자리를 잡아 둠 — 실패 카드가 나중에 끼어들며 목록을 밀지 않게 (모양은 Stitch 시안 오면 맞춤)
-    h('div', 'flex items-start gap-3', [h('div', 'w-12 h-12 rounded-2xl bg-toss-blue-soft text-toss-bluet flex items-center justify-center shrink-0', ic('near_me', 'text-[24px]')),
-      h('div', 'flex flex-col gap-1 min-w-0', [h('h2', 'text-[16px] font-bold text-toss-ink', '내 위치 찾는 중…'), h('p', 'text-[13px] text-toss-muted break-keep', '최대 15초 걸려요. 기다리기 싫으면 지역을 골라서 볼 수도 있어요.')])]),
-    h('div', 'grid grid-cols-2 gap-2', [btn('min-h-11 rounded-2xl bg-toss-blue text-white text-[14px] font-bold', '지역 고르기', regionSheet), btn('min-h-11 rounded-2xl bg-toss-fill text-toss-body text-[14px] font-bold', '그만 찾기', () => { L.locBusy = false; hideToast(); drawList(); })])]);
+  if (L.locBusy) return h('section', 'bg-toss-card rounded-3xl p-6 flex flex-col items-center text-center gap-3', [   // Stitch 13 E-7a
+    h('div', 'w-12 h-12 rounded-2xl bg-toss-blue-soft text-toss-bluet flex items-center justify-center relative', [ic('my_location', 'text-[26px]'), h('span', 'w-2.5 h-2.5 rounded-full bg-toss-blue ring-2 ring-toss-card absolute -top-0.5 -right-0.5 animate-pulse')]),
+    h('div', 'flex flex-col gap-1', [h('h2', 'text-[17px] font-bold text-toss-ink break-keep', '내 위치를 찾는 중이에요'), h('p', 'text-[13px] text-toss-muted break-keep', '주변 맛집을 불러오고 있어요. 잠시만 기다려 주세요.')]),
+    btn('w-full min-h-11 px-4 rounded-2xl bg-toss-bg text-toss-ink text-[14px] font-bold inline-flex items-center justify-center gap-1.5 mt-1', [ic('close', 'text-[18px] text-toss-muted'), h('span', '', '그만 찾기')], () => { L.locBusy = false; hideToast(); drawList(); toast('위치 찾기를 멈췄어요'); })]);
   return h('section', 'bg-toss-card rounded-3xl p-5 flex flex-col gap-3', [
     h('div', 'flex items-start gap-3', [h('div', 'w-12 h-12 rounded-2xl bg-toss-red-soft text-toss-red flex items-center justify-center shrink-0', ic('near_me', 'text-[24px]')),
       h('div', 'flex flex-col gap-1 min-w-0', [h('h2', 'text-[16px] font-bold text-toss-ink', '내 위치를 못 찾았어요'), h('p', 'text-[13px] text-toss-muted break-keep', L.locErr + ' 지역을 골라서 볼 수도 있어요.')])]),

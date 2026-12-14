@@ -82,9 +82,8 @@ const addrKo = r => r.한국어주소 || (hasKo(r.주소) ? r.주소 : '');
 const addrNative = r => abroad(r) ? r.현지주소 || (r.주소 && !hasKo(r.주소) ? r.주소 : '') : '';
 /** 해외 동네 표기: '후쿠오카 하카타구' (현지어 동네는 빼고) */
 function areaAbroad(r) {
-  const city = r.시군 || (r.권역 !== r.나라 ? r.권역 : '') || '';
-  const dong = hasKo(r.동네) ? r.동네 : '';
-  return [city, dong].filter(Boolean).join(' ') || r.나라 || '';
+  const city = r.시군 || (r.권역 !== r.나라 ? r.권역 : '') || '';   // Stitch 13: '일본 도쿄' — 나라 + 도시, 구·동네는 안 붙임
+  return [r.나라, city].filter(Boolean).join(' ');
 }
 
 /* ───── 메뉴 · 가격 ───── */

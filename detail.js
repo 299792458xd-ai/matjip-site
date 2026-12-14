@@ -59,7 +59,7 @@ function drawDetail() {
   else scores = [score('유튜브', ytWord(r).replace('유튜버 ', ''), '', null), score('구글 지도', r.구글평점, gN, safe(r.구글맵))];
   const mineBox = h('div', 'bg-toss-blue-soft rounded-2xl p-3 flex flex-col gap-1', [h('span', 'text-[11px] font-bold text-toss-navy', '내 평점'),
     h('div', 'flex items-center gap-1 tabular-nums', [ic('pets-f', 'text-[16px] text-toss-navy'), h('span', 'text-[16px] font-bold text-toss-navy', mr ? mr.toFixed(1) : '-'), h('span', 'text-[12px] text-toss-navy font-medium', '/5')])]);
-  const meta = join(L_ ? join(r.나라, areaAbroad(r)).replace(/ · /g, ' ') : (isDb(r) ? [r.권역 !== r.시군 ? r.권역 : '', r.시군, r.동네].filter(Boolean).join(' ') : areaOf(r)), ml !== '메뉴' ? ml : cultOf(r), vs.length ? `방문 ${vs.length}회` : '');
+  const meta = join(L_ ? areaAbroad(r) : (isDb(r) ? [r.권역 !== r.시군 ? r.권역 : '', r.시군, r.동네].filter(Boolean).join(' ') : areaOf(r)), ml !== '메뉴' ? ml : cultOf(r), vs.length ? `방문 ${vs.length}회` : '');
   const fxT = L_ && fxLine(L_.cur), payT = L_ ? join(r.팁 || L_.tip, r.결제) : '';
   const top = h('section', 'bg-toss-card rounded-b-3xl px-5 pt-5 pb-6 flex flex-col gap-4', [
     h('div', 'flex items-start justify-between gap-3', [
@@ -306,6 +306,7 @@ function hoursBlock(r, u) {
         h('span', 'text-[15px] font-bold text-toss-ink truncate', d ? d.main : '영업시간 정보 없음')]),
       h('span', `text-[12px] font-semibold ${tone[2]} shrink-0`, metaT)]),
     d && d.note ? h('p', 'text-[12.5px] font-semibold text-toss-ink/85 leading-snug break-keep', d.note) : null,
+    r.예약_방법 ? h('div', 'border-t border-toss-line pt-2 mt-0.5 flex items-center justify-between gap-2 text-[12px]', [h('span', 'font-bold text-toss-muted shrink-0', '예약 방법'), h('span', 'font-bold text-toss-ink text-right break-keep', String(r.예약_방법))]) : null,
     stale ? h('p', 'text-[12px] text-toss-muted leading-snug break-keep', `확인한 지 ${checked ? '오래돼서' : '오래돼서'} 실제 영업시간과 다를 수 있어요.` + (checked ? ` (${checked} 확인)` : '')) : null
   ].filter(Boolean)) : null;
   const list = known ? h('div', 'flex flex-col gap-1 text-[13px] tabular-nums', days.map((x, i) => {
