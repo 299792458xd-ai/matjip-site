@@ -9,7 +9,7 @@ function show(v) {
   const over = v === 'search' || v === 'detail' || v === 'setup';
   if (over) {
     const prev = S.view, y = window.scrollY;
-    pushLayer({ close: () => { if (S.view === 'search' && window.saveRecentQ) saveRecentQ(); S.view = prev; paint(); refresh(); requestAnimationFrame(() => window.scrollTo(0, y)); } });
+    pushLayer({ close: () => { if (S.view === 'search' && window.saveRecentQ) saveRecentQ(); const back = () => { S.view = prev; paint(); refresh(); window.scrollTo(0, y); }; if (S.view === 'detail' && window.backTransition) backTransition(back); else { S.view = prev; paint(); refresh(); requestAnimationFrame(() => window.scrollTo(0, y)); } } });
   } else BASE.tab = v;
   S.view = v; paint();
 }

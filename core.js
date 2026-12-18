@@ -174,10 +174,11 @@ function menuLabel(r) {
 }
 /** 주차 상태: shop(가게 주차 · 초록) / near(가게 불가 + 근처 있음 · 빨강) / no(불가 · 빨강) / unk(조사 필요 · 회색) */
 /** 주차 4단 (Stitch v3): shop 전용 / deal 제휴 할인 / near 인근 유료 / unk 미확인 (+ no: 가게도 인근도 없음) */
-const PARK_DEAL = /제휴|할인|무료\s*지원|주차\s*지원|주차권|도장/;
+const PARK_DEAL = /제휴|할인|무료\s*지원|주차\s*지원|주차권|도장|영수증/;
 function parkOf(r) {
   if (!isDb(r)) return { k: 'unk', t: '주차 미확인' };
   const memo = r.식당주차_메모 || '', n = (memo.match(/(\d{1,3})\s*대(?!당|기|까지|\s*당)/) || [])[1];   // '1대당 2시간' 은 대수가 아님
+  if (/근처|인근|건너|맞은편|공영|타워|빌딩/.test(memo) && PARK_DEAL.test(memo)) return { k: 'deal', t: '제휴 할인 주차' };   // '근처 주차장 이용, 영수증 할인' = 가게 주차 아님
   if (r.식당주차 === '가능') return { k: 'shop', t: (r.식당주차_대수 || r.주차대수) ? `가게 주차 ${r.식당주차_대수 || r.주차대수}대` : n && !/근처|건너|맞은편|공영/.test(memo.split(n)[0].slice(-12)) ? `가게 주차 ${n}대` : /발렛/.test(memo) ? '가게 주차 · 발렛' : '가게 주차 가능' };
   if (PARK_DEAL.test([memo, r.식당주차_요금, r.근처주차_메모].join(' '))) return { k: 'deal', t: '제휴 할인 주차' };
   if (r.근처주차 === '가능') return { k: 'near', t: r.식당주차 === '불가' ? '인근 유료 주차' : '가게 주차 모름 · 인근 유료' };

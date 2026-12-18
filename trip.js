@@ -78,7 +78,7 @@ function tripPick(r) {
 async function tripToggle(t, r) {
   const k = keyOf(r);
   if (inTrip(t, k)) { t.stops = t.stops.filter(s => s.key !== k && s.from !== k); changed(t); toast(`${t.name || '여행'}에서 뺐어요`); return refresh(); }
-  if (coordOf(r)) { t.stops.push(pickItem(r)); changed(t); toast(`${t.name || '여행'}에 담았어요 · ${t.stops.length}곳`); return refresh(); }
+  if (coordOf(r)) { t.stops.push(pickItem(r)); changed(t, true, '장소 추가'); toast(`${t.name || '여행'}에 담았어요 · ${t.stops.length}곳`); return refresh(); }
   // 좌표가 없으면 카카오에서 이름+주소로 찾음: 주소가 맞는 곳이 하나면 바로 담고, 아니면 고르게 함
   toast('카카오에서 위치 찾는 중…');
   try {
@@ -86,7 +86,7 @@ async function tripToggle(t, r) {
     const j = await api(S.conn, { act: 'search', q: (fullName(r) + ' ' + area).trim() });
     const nm = x => String(x || '').replace(/[\s·()（）\-]/g, '').toLowerCase();
     const ps = j.places || [], hit = ps.filter(p => sameAddr(r.주소, p.addr) && (nm(p.name).includes(nm(r.이름 || r.식당)) || nm(r.이름 || r.식당).includes(nm(p.name))));
-    const put = p => { const it = Object.assign(pickItem(r), addExt({ tab: 'ext', key: 'k:' + p.id, from: k, x: +p.x, y: +p.y, addr: p.addr, ext: true, url: p.url })); t.stops.push(it); changed(t); toast('담았어요'); refresh(); };
+    const put = p => { const it = Object.assign(pickItem(r), addExt({ tab: 'ext', key: 'k:' + p.id, from: k, x: +p.x, y: +p.y, addr: p.addr, ext: true, url: p.url })); t.stops.push(it); changed(t, true, '장소 추가'); toast('담았어요'); refresh(); };
     if (hit.length === 1) return put(hit[0]);
     const list = (hit.length ? hit : ps).slice(0, 4);
     if (!list.length) return toast('카카오에서 못 찾았어요');
@@ -101,6 +101,7 @@ function sameAddr(a, b) {
 /** 바뀌면: 결과 지우고 저장, 여행 탭이 보이면 3.5초 뒤 다시 계산 */
 function changed(t, recalc, why) {
   t = t || draft(); t.result = null; saveDraft();
+  if (t === draft()) T.msg = '';   // 예전 오류 문구가 남지 않게
   if (t === draft() && recalc) { T.why = why || '순서 변경됨'; T.pending = true; clearTimeout(T.timer); T.timer = setTimeout(() => { T.pending = false; if (S.view === 'trip') calc(); }, RECALC_MS); }
 }
 
@@ -196,9 +197,13 @@ async function calc() {
     let start = null, noHere = false;   // 내 위치 실패 → 시간을 다 지우지 않고 첫 장소부터 계산
     if (d.start === 'here') try { start = await here(); } catch (e) { noHere = true; }
     await ensureGeo(d);
-    if (d.mode !== 'car') {   // 도보·대중교통: 직선거리로 시간 어림 (예상 표시) → 영업시간 경고도 계속 봄
+    const inKr = p => p && p.x >= 124 && p.x <= 132 && p.y >= 33 && p.y <= 39;
+    const abroadTrip = d.mode === 'car' && d.stops.map(withGeo).some(p => !inKr(p));   // 카카오 길찾기는 국내만
+    const one = d.mode === 'car' && d.stops.length + (start ? 1 : 0) < 2;   // 구간이 없으면 API 안 부름
+    if (d.mode !== 'car' || abroadTrip || one) {   // 도보·대중교통 (+ 해외·1곳 자동차): 직선거리 어림: 직선거리로 시간 어림 (예상 표시) → 영업시간 경고도 계속 봄
       const pts = (start ? [start] : []).concat(d.stops.map(withGeo));
       const legs = pts.slice(1).map((p, i) => { const line = Math.round(geoKm([pts[i].y, pts[i].x], [p.y, p.x]) * 10) / 10; return isFinite(line) ? { ok: true, est: true, line, min: estMin(line, d.mode) } : { ok: false, line: null }; });
+      if (abroadTrip) T.msg = '해외는 카카오 길찾기가 안 돼서 직선거리로 어림했어요';
       d.result = { start, mode: d.mode, legs, times: estTimes(d, pts, legs, !!start), at: new Date().toISOString() };
     } else {
       const j = await api(S.conn, { act: 'route', date: d.date, time: d.time, start, priority: d.pri || 'RECOMMEND', noToll: !!d.noToll, stops: d.stops.map(s => ({ x: s.x, y: s.y, name: s.name, stay: s.stay })) });
@@ -209,7 +214,7 @@ async function calc() {
     if (noHere) T.msg = join('내 위치를 못 가져와서 첫 장소부터 계산했어요 (위치 권한 확인)', T.msg);
     saveDraft();
   } catch (e) {
-    T.msg = { nokakao: '카카오 키(KAKAO_KEY)가 스크립트 속성에 없어요', quota: '오늘 길찾기 호출 한도를 다 썼어요 — 내일 다시', request: '날짜·출발 시각이나 장소 위치가 이상해서 계산을 못 했어요. 확인해 주세요.', net: '인터넷 연결 확인' }[e.message] || e.message || '계산 실패';
+    T.msg = { nokakao: '카카오 키(KAKAO_KEY)가 스크립트 속성에 없어요', quota: '오늘 길찾기 호출 한도를 다 썼어요 — 내일 다시', request: '길찾기를 못 했어요 — 국내 장소인지, 날짜·출발 시각이 맞는지 확인해 주세요.', net: '인터넷 연결 확인' }[e.message] || e.message || '계산 실패';
   }
   T.busy = false; drawTrip();
 }

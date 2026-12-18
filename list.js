@@ -180,7 +180,7 @@ function card(r) {
   const mt = koMenus.length ? koMenus.slice(0, 3).join(', ') : menuText(r);
   const nats = nativeMenus(r), showNat = nats.length && nats.join(', ') !== mt;
   const prev = h('div', 'bg-toss-fill rounded-2xl p-3.5 flex flex-col gap-1.5 text-[13px] text-toss-body tabular-nums', vs.map(visitRow)); prev.hidden = true;
-  const expand = e => { e.stopPropagation(); prev.hidden = !prev.hidden; e.currentTarget.setAttribute('aria-expanded', String(!prev.hidden)); };
+  const expand = e => { e.stopPropagation(); prev.hidden = !prev.hidden; const b = e.currentTarget; b.setAttribute('aria-expanded', String(!prev.hidden)); b.setAttribute('aria-label', `방문 ${vs.length}회 ${prev.hidden ? '펼치기' : '접기'}`); const i = b.lastElementChild; if (i) i.style.transform = prev.hidden ? '' : 'rotate(180deg)'; };
   const name = fullName(r);
   const rateRow = isDb(r) || r.구글평점 || r.카카오평점
     ? h('span', 'inline-flex items-center gap-1 font-semibold text-toss-ink min-w-0 truncate', [ic('star-f', 'text-[16px] text-toss-star shrink-0'), h('span', 'truncate', rateLine(r, L.sort === 'rate') || '평점 정보 없음')])
@@ -226,7 +226,7 @@ function card(r) {
       tripBtn(r)
     ])
   ].filter(Boolean));
-  c.addEventListener('click', () => openDetail(r));
+  c.dataset.k = k; c.addEventListener('click', () => openDetail(r, c));
   return c;
 }
 /** 길찾기: 국내는 기본 지도 앱, 해외는 구글 지도 (현지 길찾기) */
@@ -324,10 +324,11 @@ function drawList() {
   if (!S.data.db) { drawHead(0); box.replaceChildren(S.err ? stateBox('err', S.err) : stateBox('load')); return; }
   let rows = listRows(), unk = [];
   if (L.open) { unk = rows.filter(r => openState(r, L.open.date, L.open.min) === 'unk'); if (unk.length) rows = rows.filter(r => !unk.includes(r)); }   // 영업시간 모르는 곳은 맨 아래 접힘 묶음
-  drawHead(rows.length + unk.length);
+  drawHead(rows.length);   // 헤더 숫자 = 영업 확인된 곳만 (정보 없는 곳은 아래 묶음에 따로)
   const hint = L.tripHint && !L.open ? h('div', 'bg-toss-blue-soft rounded-2xl px-4 py-3 flex items-center justify-between gap-2.5', [   // 여행에서 넘어왔을 때 (Stitch v3)
     h('p', 'text-[13px] font-semibold text-toss-ink break-keep leading-snug', `${+L.tripHint.date.slice(5, 7)}/${+L.tripHint.date.slice(8)}(${DAYS[new Date(L.tripHint.date + 'T12:00:00+09:00').getDay()]}) ${clock(L.tripHint.min)} 기준으로 영업 중인 곳만 볼까요?`),
-    btn('shrink-0 h-8 px-3 rounded-xl bg-toss-blue text-white text-[12px] font-bold whitespace-nowrap', '보기', () => { const x = L.tripHint; L.open = { mode: x.date === today() ? 'today' : 'date', date: x.date, min: x.min }; L.tripHint = null; L.shown = PAGE; drawList(); })]) : null;
+    h('div', 'flex items-center gap-1 shrink-0', [btn('w-8 h-8 rounded-xl text-toss-muted inline-flex items-center justify-center', ic('close', 'text-[18px]'), () => { L.tripHint = null; drawList(); }, { 'aria-label': '안내 닫기' }),
+    btn('shrink-0 h-8 px-3 rounded-xl bg-toss-blue text-white text-[12px] font-bold whitespace-nowrap', '보기', () => { const x = L.tripHint; L.open = { mode: x.date === today() ? 'today' : 'date', date: x.date, min: x.min }; L.tripHint = null; L.shown = PAGE; drawList(); })])]) : null;
   const note0 = L.locErr || L.locBusy ? locNotice() : S.src.db ? h('p', 'px-1 text-[12px] font-semibold text-toss-muted', S.src.db) : null;
   const note = hint || note0;
   const unkBox = unk.length ? h('section', 'bg-toss-card rounded-3xl p-4 flex flex-col gap-2', [
@@ -592,7 +593,7 @@ function sCard(r) {
     mt || tbtn ? h('div', 'flex items-center justify-between gap-2', [mt ? h('p', 'flex items-center gap-1.5 text-[13px] text-toss-body min-w-0 break-keep', [ic(mi, 'text-[16px] text-toss-muted shrink-0'), h('span', 'truncate', mt)]) : h('span', ''), tbtn].filter(Boolean)) : null,
     box
   ].filter(Boolean));
-  c.addEventListener('click', () => { saveRecentQ(); openDetail(r); });
+  c.addEventListener('click', () => { saveRecentQ(); openDetail(r, c); });
   return c;
 }
 function drawResults() {
@@ -610,5 +611,24 @@ function drawResults() {
 
 /* ───── 상세 (Stitch v2_2) ───── */
 let DETAIL = null;
-function openDetail(r) { DETAIL = r; show('detail'); drawDetail(); window.scrollTo(0, 0); }
+/** 상세 열기. from = 누른 카드 → 카드 이름이 상세 제목으로 이어짐 (View Transitions, 안 되는 브라우저·동작 줄이기면 바로 바뀜) */
+function openDetail(r, from) {
+  const go = () => { DETAIL = r; show('detail'); drawDetail(); window.scrollTo(0, 0); };
+  const t = from && from.querySelector && from.querySelector('h2');
+  if (!t || !document.startViewTransition || calm()) return go();
+  t.style.viewTransitionName = 'shop-name'; DETAIL_FROM = from.dataset.k || null;
+  document.startViewTransition(() => { t.style.viewTransitionName = ''; go(); const h1 = document.querySelector('#vDetail h1'); if (h1) h1.style.viewTransitionName = 'shop-name'; })
+    .finished.finally(() => { const h1 = document.querySelector('#vDetail h1'); if (h1) h1.style.viewTransitionName = ''; });
+}
+let DETAIL_FROM = null;
+/** 상세에서 뒤로: 제목이 원래 카드 이름 자리로 돌아감 */
+function backTransition(run) {
+  const h1 = document.querySelector('#vDetail h1'), card = DETAIL_FROM; DETAIL_FROM = null;
+  if (!h1 || !card || !document.startViewTransition || calm() || S.view !== 'detail') return run();
+  h1.style.viewTransitionName = 'shop-name';
+  document.startViewTransition(() => { h1.style.viewTransitionName = ''; run(); const t = cardH2(card); if (t) t.style.viewTransitionName = 'shop-name'; })
+    .finished.finally(() => { const t = cardH2(card); if (t) t.style.viewTransitionName = ''; });
+}
+function cardH2(k) { const c = [...document.querySelectorAll('[data-k]')].find(e => e.dataset.k === k && e.offsetParent); return c && c.querySelector('h2');
+}
 /** 영업시간: 요일별 줄, 오늘은 진하게 + '오늘' 표시 */

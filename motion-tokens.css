@@ -30,3 +30,8 @@
 .h-6 { height: 1.5rem; }
 .p-0\.5 { padding: 0.125rem; }
 .justify-start { justify-content: flex-start; }
+
+/* 카드 이름 → 상세 제목 (View Transitions, 1.2.6). 나머지 화면은 짧게 겹쳐 바뀜 */
+::view-transition-group(shop-name) { animation-duration: var(--m-base); animation-timing-function: var(--m-out); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--m-fast); }
+@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
