@@ -3,7 +3,7 @@
    데이터는 이 파일에 없음. 맛집사이트.gs 웹 앱에서 열쇠로 받음.
    오프라인 저장(IndexedDB)은 '이 기기에 저장'을 켠 기기에서만, 열쇠가 막히거나 [지우기] 하면 같이 지움 */
 
-const VER = '1.2.5';   // 사이트 파일 버전
+const VER = '1.2.6';   // 사이트 파일 버전
 const SKEY = 'matjip.conn', PKEY = 'matjip.pending';
 const URL_OK = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]{20,}\/exec$/;
 const KEY_OK = /^[A-Za-z0-9_-]{43}$/;
@@ -173,16 +173,19 @@ function menuLabel(r) {
   const k = cultOf(r); return [ICONS['f:' + k] ? 'f:' + k : 'restaurant', k || '메뉴'];
 }
 /** 주차 상태: shop(가게 주차 · 초록) / near(가게 불가 + 근처 있음 · 빨강) / no(불가 · 빨강) / unk(조사 필요 · 회색) */
+/** 주차 4단 (Stitch v3): shop 전용 / deal 제휴 할인 / near 인근 유료 / unk 미확인 (+ no: 가게도 인근도 없음) */
+const PARK_DEAL = /제휴|할인|무료\s*지원|주차\s*지원|주차권|도장/;
 function parkOf(r) {
-  if (!isDb(r)) return { k: 'unk', t: '주차 조사 필요' };
-  const memo = r.식당주차_메모 || '', n = (memo.match(/(\d{1,3})\s*대/) || [])[1];
-  if (r.식당주차 === '가능') return { k: 'shop', t: r.주차대수 ? `가게 주차 ${r.주차대수}대` : n && !/근처|건너|맞은편|공영/.test(memo.split(n)[0].slice(-12)) ? `가게 주차 ${n}대` : /발렛/.test(memo) ? '가게 주차 · 발렛' : '가게 주차 가능' };
-  if (r.식당주차 === '불가') return r.근처주차 === '가능' ? { k: 'near', t: '주차 불가 · 인근 공영' } : { k: 'no', t: '주차 불가' };
-  if (r.근처주차 === '가능') return { k: 'near', t: '가게 주차 모름 · 인근 공영' };
-  return { k: 'unk', t: '주차 조사 필요' };
+  if (!isDb(r)) return { k: 'unk', t: '주차 미확인' };
+  const memo = r.식당주차_메모 || '', n = (memo.match(/(\d{1,3})\s*대(?!당|기|까지|\s*당)/) || [])[1];   // '1대당 2시간' 은 대수가 아님
+  if (r.식당주차 === '가능') return { k: 'shop', t: (r.식당주차_대수 || r.주차대수) ? `가게 주차 ${r.식당주차_대수 || r.주차대수}대` : n && !/근처|건너|맞은편|공영/.test(memo.split(n)[0].slice(-12)) ? `가게 주차 ${n}대` : /발렛/.test(memo) ? '가게 주차 · 발렛' : '가게 주차 가능' };
+  if (PARK_DEAL.test([memo, r.식당주차_요금, r.근처주차_메모].join(' '))) return { k: 'deal', t: '제휴 할인 주차' };
+  if (r.근처주차 === '가능') return { k: 'near', t: r.식당주차 === '불가' ? '인근 유료 주차' : '가게 주차 모름 · 인근 유료' };
+  if (r.식당주차 === '불가') return { k: 'no', t: '주차 불가' };
+  return { k: 'unk', t: '주차 미확인' };
 }
-const PARK_BOX = { shop: 'bg-toss-green-soft text-toss-green', near: 'bg-toss-red-soft text-toss-red', no: 'bg-toss-red-soft text-toss-red', unk: 'bg-toss-fill text-toss-muted' };
-const PARK_TXT = { shop: 'font-semibold text-toss-green', near: 'font-medium text-toss-red', no: 'font-medium text-toss-red', unk: 'font-medium text-toss-muted' };
+const PARK_BOX = { shop: 'bg-toss-green-soft text-toss-green', deal: 'bg-toss-blue-soft text-toss-bluet', near: 'bg-toss-fill text-toss-body', no: 'bg-toss-red-soft text-toss-red', unk: 'bg-toss-fill text-toss-muted' };
+const PARK_TXT = { shop: 'font-semibold text-toss-green', deal: 'font-semibold text-toss-bluet', near: 'font-medium text-toss-body', no: 'font-medium text-toss-red', unk: 'font-medium text-toss-muted' };
 /** 외부 평점 한 줄: 카카오(일본은 타베로그) · 구글 · 레빗 */
 /** 외부 평점 한 줄. withCnt면 리뷰 수까지 (평점순일 때): '카카오 4.7(74) · 구글 5.0(41)' */
 function rateLine(r, withCnt) {
@@ -224,7 +227,8 @@ function splitMenu(s) {
     const ch = t[i];
     if (open.includes(ch) && !lone.has(i)) dep++;
     else if (close.includes(ch)) dep = Math.max(0, dep - 1);
-    if (dep === 0 && /[,;|\n、]/.test(ch)) { if (cur.trim()) out.push(cur.trim()); cur = ''; } else cur += ch;
+    const num = ch === ',' && /\d/.test(t[i - 1] || '') && /^\d{3}(?!\d)/.test(t.slice(i + 1));   // '27,500원' 의 천 단위 쉼표는 안 나눔
+    if (dep === 0 && !num && /[,;|\n、]/.test(ch)) { if (cur.trim()) out.push(cur.trim()); cur = ''; } else cur += ch;
   }
   if (cur.trim()) out.push(cur.trim());
   return out.map(x => (x.match(/[([（]/g) || []).length > (x.match(/[)\]）]/g) || []).length ? x.replace(/[([（]([^)\]）]*)$/, ' $1').trim() : x);   // 짝 없는 '(' 는 빈칸으로
@@ -326,7 +330,7 @@ function closeSheet(how) {
   dropLayer(s.layer, how);
   if (s.onClose) s.onClose();
 }
-/** 2단 확인 (Stitch 14): 첫 탭 → 빨간 '한 번 더 누르면 …', 3초 뒤 원래대로. 화면이 다시 그려져도 상태 유지 (key로 기억) */
+/** 2단 확인 (Stitch 14): 첫 탭 → 빨간 '한 번 더 누르면 …', 5초 뒤 원래대로. 화면이 다시 그려져도 상태 유지 (key로 기억) */
 /** 받침 따라 조사: josa('미티', '은', '는') → '미티는' (한글이 아니면 '은(는)') */
 function josa(w, a, b) { const ch = String(w).trim().slice(-1), c = ch.charCodeAt(0) - 0xAC00; return w + (c >= 0 && c < 11172 ? (c % 28 ? a : b) : `${a}(${b})`); }
 const ARM = {};
@@ -334,12 +338,28 @@ function confirmBtn(key, cls, label, armedLabel, fn, attrs) {
   const on = () => ARM[key] > Date.now();
   const b = btn(cls, on() ? armedLabel : label, () => {
     if (on()) { delete ARM[key]; return fn(); }
-    ARM[key] = Date.now() + 3000; paint_();
-    setTimeout(() => { if (!on()) paint_(); }, 3050);
+    ARM[key] = Date.now() + 5000; paint_();   // 3초는 빨간 글자 읽다가 풀려 버림
+    setTimeout(() => { if (!on()) paint_(); }, 5050);
   }, attrs);
   const paint_ = () => { if (!b.isConnected) return; b.textContent = on() ? armedLabel : label; b.classList.toggle('arm-red', on()); };
   if (on()) { b.classList.add('arm-red'); setTimeout(() => { if (!on()) paint_(); }, ARM[key] - Date.now() + 50); }
   return b;
+}
+
+/* ───── 목록 모션 (motion-tokens.css) ───── */
+const ENTER = new Set();   // 다음에 그릴 때 m-enter 를 붙일 키 (추가·되돌리기)
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** 그릴 때: 이 키가 방금 들어온 줄이면 들어오는 모션 */
+function enterCls(key) { return ENTER.delete(key) && !calm() ? ' m-enter' : ''; }
+/** 줄 빼기: 높이를 접으며 사라진 뒤 fn() (모션 끔이면 바로) */
+function leaveEl(el, fn) {
+  if (!el || !el.isConnected || calm()) return fn();
+  const gap = parseFloat(getComputedStyle(el.parentElement).rowGap) || 0;
+  el.style.height = el.offsetHeight + 'px'; el.classList.add('m-leave');
+  requestAnimationFrame(() => requestAnimationFrame(() => { el.style.height = '0px'; el.style.marginBottom = -gap + 'px'; el.classList.add('m-gone'); }));
+  let done = false; const end = () => { if (!done) { done = true; fn(); } };
+  el.addEventListener('transitionend', e => { if (e.target === el && e.propertyName === 'height') end(); });
+  setTimeout(end, 400);   // transitionend 가 안 올 때
 }
 
 let toastT = 0;

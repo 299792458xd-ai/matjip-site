@@ -113,8 +113,13 @@ function farLegs(d) {
 }
 /** 코스에서 빼기 (되돌리기 가능) */
 function removeStop(d, i) {
-  const [s] = d.stops.splice(i, 1); changed(d, true, '장소 빠짐'); drawTrip();
-  toast(`'${s.name}' 뺐어요`, '되돌리기', () => { d.stops.splice(i, 0, s); changed(d, true, '장소 다시 넣음'); drawTrip(); });
+  const s0 = d.stops[i]; if (!s0) return;
+  const el = [...document.querySelectorAll('#tStops .trip-item')].find(x => x.dataset.key === s0.key);
+  leaveEl(el, () => {
+    const at = d.stops.indexOf(s0); if (at < 0) return;
+    const [s] = d.stops.splice(at, 1); changed(d, true, '장소 빠짐'); drawTrip();
+    toast(`'${s.name}' 뺐어요`, '되돌리기', () => { d.stops.splice(at, 0, s); ENTER.add(s.key); changed(d, true, '장소 다시 넣음'); drawTrip(); });
+  });
 }
 
 /* ───── 영업시간 검사 (시트 [영업시간]·[정기휴무] 글자 그대로 읽음) ───── */
@@ -188,7 +193,8 @@ async function calc() {
   if (!d.stops.length || T.busy) return;
   T.busy = true; T.msg = ''; drawTrip();
   try {
-    const start = d.start === 'here' ? await here() : null;
+    let start = null, noHere = false;   // 내 위치 실패 → 시간을 다 지우지 않고 첫 장소부터 계산
+    if (d.start === 'here') try { start = await here(); } catch (e) { noHere = true; }
     await ensureGeo(d);
     if (d.mode !== 'car') {   // 도보·대중교통: 직선거리로 시간 어림 (예상 표시) → 영업시간 경고도 계속 봄
       const pts = (start ? [start] : []).concat(d.stops.map(withGeo));
@@ -200,6 +206,7 @@ async function calc() {
       const bad = j.legs.filter(l => !l.ok).length;
       if (bad) T.msg = `조회 실패 구간 ${bad}개 — 그 뒤 시간은 비워 둠 (추정으로 안 채움)`;
     }
+    if (noHere) T.msg = join('내 위치를 못 가져와서 첫 장소부터 계산했어요 (위치 권한 확인)', T.msg);
     saveDraft();
   } catch (e) {
     T.msg = { nokakao: '카카오 키(KAKAO_KEY)가 스크립트 속성에 없어요', quota: '오늘 길찾기 호출 한도를 다 썼어요 — 내일 다시', request: '날짜·출발 시각이나 장소 위치가 이상해서 계산을 못 했어요. 확인해 주세요.', net: '인터넷 연결 확인' }[e.message] || e.message || '계산 실패';
@@ -234,7 +241,7 @@ async function autoOrder() {
   if (d.stops.length < 2) return toast('두 곳 이상 담아야 해요');
   T.busy = true; drawTrip();
   try {
-    const start = d.start === 'here' ? await here() : null;
+    const start = d.start === 'here' ? await here().catch(() => null) : null;   // 위치 실패면 첫 장소부터
     await ensureGeo(d);
     const stay = d.stops.filter(s => s.kind === '숙소'), rest = d.stops.filter(s => s.kind !== '숙소');   // 숙소는 늘 맨 끝
     if (rest.length >= 2) {
@@ -358,7 +365,7 @@ function focusCard() {
         h('div', 'min-w-0', [h('h2', 'text-[19px] font-bold text-toss-ink break-keep', s.name), h('p', 'text-[13px] text-toss-body mt-0.5', join(s.kind, legIn && legIn.ok ? (legIn.est ? `${d.mode === 'walk' ? '걸어서' : '대중교통'} 약 ${fmtMin(legIn.min)}` : `차로 ${fmtMin(legIn.min)}`) + ' 거리' : '', d.mode === 'car' ? s.parkText : ''))])]),
       btn('min-h-10 px-3.5 rounded-2xl bg-toss-card text-toss-bluet text-[14px] font-bold inline-flex items-center gap-1 shrink-0 shadow-sm', [ic('directions', 'text-[18px]'), h('span', '', '길찾기')], () => openUrl(routeUrl(withGeo(s), d.mode)))])
       : h('p', 'text-[15px] font-bold text-toss-ink', '모든 일정을 마쳤어요'),
-    s ? (() => { const w = warnings(s, t && t.arrive, d.date), di = dayInfo(s, d.date); return w.length || di ? h('p', 'text-[13px] font-semibold ' + (w.length ? 'text-toss-red' : 'text-toss-body'), w.length ? w.map(x => x[0]).join(' · ') : di.off ? '오늘 휴무' : '영업 ' + di.ranges.map(r => clock(r[0]) + '–' + clock(r[1])).join(', ') + (di.last != null ? ` · 라스트오더 ${clock(di.last)}` : '')) : null; })() : null,
+    s ? (() => { const w = warnings(s, d.date === today() ? d.date + ' ' + hhmm() : t && t.arrive, d.date), /* 여행 중엔 지금 시각으로 */ di = dayInfo(s, d.date); return w.length || di ? h('p', 'text-[13px] font-semibold ' + (w.length ? 'text-toss-red' : 'text-toss-body'), w.length ? w.map(x => x[0]).join(' · ') : di.off ? '오늘 휴무' : '영업 ' + di.ranges.map(r => clock(r[0]) + '–' + clock(r[1])).join(', ') + (di.last != null ? ` · 라스트오더 ${clock(di.last)}` : '')) : null; })() : null,
     h('div', 'grid grid-cols-3 gap-2 pt-0.5', [
       btn('min-h-11 rounded-2xl text-[14px] font-bold inline-flex items-center justify-center gap-1 ' + (recOpen ? 'bg-toss-act text-toss-act-ink border border-toss-act-line' : 'bg-toss-blue text-white'), [ic('check', 'text-[18px]'), h('span', '', recOpen ? '체크함' : '체크')], check, { disabled: !s || recOpen }),
       btn('min-h-11 rounded-2xl bg-toss-card text-toss-body text-[14px] font-semibold', '건너뛰기', () => s && advance('skip'), { disabled: !s }),
@@ -394,12 +401,12 @@ function legLine(l, mode) {
 function stopCard(s, i) {
   const d = draft(), r = d.result, [icon, box, ink] = look(s.kind), t = stopTime(i), gs = d.go && d.go.done[s.key];
   const near = r && r.parking && r.parking[(r.start ? 1 : 0) + i];
-  const w = warnings(s, t && t.arrive, d.date);
+  const w = gs ? [] : warnings(s, t && t.arrive, d.date);   // 이미 도착(완료)한 곳은 영업 경고 안 띄움
   const bottomLeft = s.kind === '주차' ? h('span', 'inline-flex items-center gap-1 text-[13px] font-bold text-toss-green tabular-nums', [ic('local_parking', 'text-[18px]'), h('span', '', s.fee || '주차장')])
     : s.kind === '숙소' ? h('span', 'inline-flex items-center gap-1 text-[13px] font-semibold text-toss-ink tabular-nums', [ic('schedule', 'text-[18px] text-toss-purple'), h('span', '', t && t.arrive ? '도착 ' + t.arrive.slice(11) : '체크인')])
     : s.rate ? h('span', 'inline-flex items-center gap-1 text-[13px] font-semibold text-toss-ink tabular-nums', [ic('star-f', 'text-[18px] text-toss-star'), h('span', '', s.rate)])
     : h('span', 'inline-flex items-center gap-1 text-[13px] font-semibold text-toss-muted tabular-nums', [ic('schedule', 'text-[18px]'), h('span', '', `머무는 시간 ${s.stay}분`)]);
-  const c = h('article', 'trip-item bg-toss-card rounded-3xl p-5 flex flex-col gap-3 select-none' + (gs ? ' done-stop' : ''), [
+  const c = h('article', 'trip-item bg-toss-card rounded-3xl p-5 flex flex-col gap-3 select-none' + (gs ? ' done-stop' : '') + enterCls(s.key), [
     h('div', 'flex items-start justify-between gap-3', [
       h('div', 'flex items-start gap-3 min-w-0', [
         h('span', 'edit-only text-toss-muted shrink-0 self-center', ic('drag_indicator', 'text-[20px]'), { hidden: !T.edit }),
@@ -409,8 +416,8 @@ function stopCard(s, i) {
             t && t.arrive ? h('span', `text-[13px] font-bold ${ink} tabular-nums`, t.arrive.slice(11)) : h('span', `text-[13px] font-bold ${ink} tabular-nums`, `${i + 1}번째`),
             h('span', `px-2 py-0.5 rounded-xl ${box} text-[12px] font-bold shrink-0`, s.kind === '주차' ? '주차장' : s.kind),
             s.park === 'shop' ? h('span', 'inline-flex items-center gap-0.5 px-2 py-0.5 rounded-xl bg-toss-green-soft text-toss-green text-[12px] font-bold shrink-0', [ic('local_parking', 'text-[14px]'), h('span', '', '주차 가능')]) : null,
-            gs ? h('span', 'px-2 py-0.5 rounded-xl bg-toss-fill text-toss-muted text-[12px] font-bold shrink-0', gs === 'skip' ? '건너뜀' : '완료') : null]),
-          h('h2', 'text-[18px] font-bold text-toss-ink mt-0.5 break-keep', s.name),
+            gs ? h('span', 'px-2 py-0.5 rounded-xl bg-toss-fill text-toss-muted text-[12px] font-bold shrink-0', gs === 'skip' ? '건너뜀' : '도착 완료') : null]),
+          h('h2', 'text-[18px] font-bold mt-0.5 break-keep ' + (gs ? 'text-toss-body line-through' : 'text-toss-ink'), s.name),   // 지난 장소: 줄 긋고 영업 경고 숨김 (Stitch v3)
           h('p', 'text-[14px] text-toss-muted mt-0.5 break-keep', join(s.area || (s.addr || '').split(' ').slice(0, 2).join(' '), s.menu || s.label, s.ext ? '카카오 장소' : '')),
           s.memo ? h('p', 'text-[13px] text-toss-body mt-1 break-keep', '메모 · ' + s.memo) : null
         ])
@@ -423,6 +430,7 @@ function stopCard(s, i) {
     h('div', 'flex items-center justify-between gap-2 pt-2 border-t border-toss-line', [bottomLeft,
       btn('min-h-10 px-3.5 rounded-2xl bg-toss-blue-soft text-toss-bluet text-[14px] font-bold inline-flex items-center gap-1 shrink-0', [ic('directions', 'text-[18px]'), h('span', '', '길찾기')], () => openUrl(routeUrl(withGeo(s), d.mode)), { 'aria-label': s.name + ' 길찾기' })])
   ]);
+  c.dataset.key = s.key;   // 빼기 모션이 이 카드를 찾음
   c.addEventListener('click', e => {   // 카드 누르면 가게 상세 (끌기·밀기 직후는 무시)
     if (T.edit || Date.now() < (T.noClick || 0) || e.target.closest('button,a,input')) return;
     const row = rowOfStop(s); if (row) openDetail(row);
@@ -450,6 +458,7 @@ function drawTrip() {
   const d = draft(), r = d.result, n = d.stops.length;
   const q = h('input', 'w-full bg-transparent border-0 p-0 text-[15px] text-toss-ink placeholder:text-toss-muted', null, { type: 'search', placeholder: '코스에 추가할 장소 검색', enterkeyhint: 'search', maxlength: '40', 'aria-label': '장소 검색' });
   q.addEventListener('keydown', e => { if (e.key === 'Enter' && q.value.trim()) { q.blur(); addSheet(q.value.trim()); } });
+  const qGo = btn('min-h-12 px-4 rounded-2xl bg-toss-blue text-white text-[14px] font-bold shrink-0 whitespace-nowrap', '검색', () => { const v = q.value.trim(); q.blur(); addSheet(v || undefined); }, { 'aria-label': '장소 검색' });
   const CHIPS = [['식당', 'restaurant', 'text-toss-bluet', 'FD6'], ['카페', 'local_cafe', 'text-toss-amber', 'CE7'], ['숙소', 'hotel', 'text-toss-purple', 'AD5'], ['관광', 'attractions', 'text-toss-teal', 'AT4'], ['기타', 'more_horiz', 'text-toss-slate', '']];
   const head = h('header', 'bg-toss-card px-5 pt-5 pb-4 rounded-b-3xl flex flex-col gap-3.5', [
     topBar('여행', 'luggage'),
@@ -462,7 +471,7 @@ function drawTrip() {
       return btn('min-h-9 rounded-xl text-[13px] inline-flex items-center justify-center gap-1 ' + (on ? 'bg-toss-card text-toss-ink font-bold shadow-sm' : 'text-toss-muted font-semibold'), [ic(i, 'text-[16px] ' + (on ? 'text-toss-bluet' : '')), h('span', '', t)],
         () => { if (d.mode === v) return; switchMode(d, v); }, { 'aria-pressed': String(on) });
     })),
-    h('label', 'flex items-center gap-2.5 bg-toss-fill rounded-2xl px-4 min-h-12', [ic('search', 'text-[20px] text-toss-muted'), q]),
+    h('div', 'flex items-center gap-2', [h('label', 'flex-1 flex items-center gap-2 bg-toss-fill rounded-2xl px-3.5 min-h-12 min-w-0', [ic('search', 'text-[20px] text-toss-muted shrink-0'), q]), qGo]),   // 검색 버튼 (Stitch v3 기능 화면 2)
     h('div', 'grid grid-cols-5 gap-1.5', CHIPS.map(([t, i, c, code]) => btn('h-9 px-1.5 rounded-full bg-toss-fill text-toss-ink text-[12px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap', [ic(i, 'text-[15px] ' + c), h('span', '', t)],
       () => code ? nearSheet(code, t) : addSheet(q.value.trim() || '', true)))),
   ]);
@@ -565,7 +574,7 @@ function addSheet(q, kakaoFirst, at) {
     const has = () => d.stops.some(s => s.key === it.key || (rr && s.from === keyOf(rr)));
     const b = btn('h-7 px-2.5 rounded-xl text-[12px] font-bold inline-flex items-center justify-center shrink-0');
     const lk = () => { const on = has(); b.className = 'h-7 px-2.5 rounded-xl text-[12px] font-bold inline-flex items-center justify-center shrink-0 ' + (on ? 'bg-toss-card text-toss-bluet' : 'bg-toss-blue text-white'); b.textContent = on ? '담김' : '+ 담기'; };
-    b.onclick = () => { if (has()) return; if (rr) { if (at != null) { const it2 = pickItem(rr); d.stops.splice(at, 0, it2); changed(d, true); } else tripToggle(d, rr); } else { const x = addExt(Object.assign({}, it)); if (at != null) d.stops.splice(at, 0, x); else d.stops.push(x); changed(d, true); } lk(); drawTrip(); };
+    b.onclick = () => { if (has()) return; const before = new Set(d.stops); if (rr) { if (at != null) { const it2 = pickItem(rr); d.stops.splice(at, 0, it2); changed(d, true); } else tripToggle(d, rr); } else { const x = addExt(Object.assign({}, it)); if (at != null) d.stops.splice(at, 0, x); else d.stops.push(x); changed(d, true); } const nw = d.stops.find(s => !before.has(s)); if (nw) ENTER.add(nw.key); lk(); drawTrip(); };
     lk();
     return h('div', 'p-3.5 rounded-2xl bg-toss-fill flex items-center justify-between gap-2', [h('div', 'min-w-0', [h('p', 'text-[15px] font-bold text-toss-ink truncate', title), h('p', 'text-[12px] text-toss-muted truncate', sub)]), b]);
   };
@@ -636,7 +645,7 @@ async function nearSheet(code, label) {
     list.forEach(({ q, k, p }) => {
       const it = { tab: 'ext', key: 'k:' + q.id, kind: KIND[q.code] || KIND[code] || '기타', label: q.cat, name: q.name, x: +q.x, y: +q.y, addr: q.addr, hours: '', closed: '', ext: true, url: q.url, stay: code === 'AD5' ? 0 : STAY };
       res.append(h('div', 'p-3.5 rounded-2xl bg-toss-fill flex items-center justify-between gap-2', [h('div', 'min-w-0', [h('p', 'text-[15px] font-bold text-toss-ink truncate', q.name), h('p', 'text-[12px] text-toss-muted truncate', join(`${p.name || '내 위치'}에서 ${Math.round(k * 1000)}m`, q.cat))]),
-        addBtn(() => d.stops.some(s => s.key === it.key), () => { d.stops.push(addExt(Object.assign({}, it))); changed(d, true, '장소 추가'); drawTrip(); })]));
+        addBtn(() => d.stops.some(s => s.key === it.key), () => { d.stops.push(addExt(Object.assign({}, it))); ENTER.add(it.key); changed(d, true, '장소 추가'); drawTrip(); })]));
     });
   } catch (e) { res.replaceChildren(h('p', 'text-[13px] text-toss-muted', e.message === 'request' ? '웹 앱이 예전 버전이에요 — 새 버전 배포 필요' : '카카오 찾기 실패')); }
 }
@@ -693,7 +702,7 @@ async function saveSheet() {
   const stops = pts.map((p, i) => {
     const l = r.legs[i - 1], noXY = (i === 0 && r.start) || p.ext;   // 내 위치·카카오 외부 장소는 좌표 안 보냄
     return { kind: p.kind, key: p.key, name: p.name, x: noXY ? '' : p.x, y: noXY ? '' : p.y, stay: i === 0 && r.start ? 0 : p.stay, arrive: (r.times[i] || {}).arrive || '', memo: p.memo || '',
-      legMin: l && l.ok ? l.min : '', legKm: l && l.ok ? l.km : '', legMode: l ? (l.ok ? l.mode : '실패') : '' };
+      legMin: l && l.ok ? l.min : '', legKm: l && l.ok ? (l.km ?? l.line ?? '') : '', legMode: l ? (!l.ok ? '실패' : l.est ? r.mode + '·어림' : l.mode || r.mode) : '' };
   });
   toast('시트에 저장 중…');
   try { await api(S.conn, { act: 'saveTrip', trip: { id: d.id, name: d.name, date: d.date, time: d.time, stops } }); toast('시트 [여행] 탭에 저장했어요'); T.sheetLoaded = false; closeSheet(); }
@@ -706,7 +715,10 @@ function asText() {
   if (!r || !r.times || !r.times.length) return [`${d.name || '여행'} · ${d.date}`].concat(d.stops.map((s, i) => `${i + 1}. ${s.name}${ad(s)}`)).join('\n');
   const pts = (r.start ? [{ name: '내 위치' }] : []).concat(d.stops), out = [`${d.name || '여행'} · ${d.date}`];
   pts.forEach((p, i) => {
-    if (i > 0) { const l = r.legs[i - 1]; out.push(l.ok ? `   🚗 ${l.min}분 ${l.km}km` : '   🚗 (시간 모름)'); }
+    if (i > 0) {   // 도보·대중교통은 어림값(직선거리) — 🚗·km 대신 그 수단 표시
+      const l = r.legs[i - 1] || {}, mk = { walk: '🚶', transit: '🚇' }[r.mode] || '🚗';
+      out.push(!l.ok ? `   ${mk} (시간 모름)` : l.est ? `   ${mk} 약 ${fmtMin(l.min)} · 직선 ${l.line}km (어림)` : `   ${mk} ${l.min}분` + (l.km != null ? ` ${l.km}km` : ''));
+    }
     const t = r.times[i] || {};
     out.push((t.arrive ? (i === 0 && r.start ? t.leave.slice(11) + ' 출발' : t.arrive.slice(11) + '~' + t.leave.slice(11)) : '--:--') + ' ' + p.name + ad(p));
   });

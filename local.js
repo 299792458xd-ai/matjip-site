@@ -131,10 +131,25 @@ function priceLine(r) {
   const L = locOf(r);
   if (!L) return priceOf(r);
   if (r.현지가격1인) { const n = priceNum(r.현지가격1인), c = curOf(r.현지가격1인, r), k = toKrw(n, c); return n == null ? '1인 ' + r.현지가격1인 : `1인 약 ${curText(n, c)}` + (k && c !== 'KRW' ? ` (${krwText(k)})` : ''); }   // 엔화 옆에 원화 (아이디어 3)
-  const w = priceNum(String(r.가격1인 || '').replace(/[^\d]/g, ''));   // 시트엔 원화로 바꿔 둔 값
-  const k = L.cur && FX.krw && FX.krw[L.cur];
-  if (w && k) { const n = w / k, step = n >= 1000 ? 100 : n >= 100 ? 10 : 1; return `1인 약 ${curText(Math.round(n / step) * step, L.cur)} (${krwText(w)})`; }
-  return priceOf(r);
+  return priceOf(r);   // 1.2.6: 현지 원가가 없으면 원화만 (원화를 환율로 거꾸로 나눈 엔화는 틀린 값이라 안 보임)
+}
+/** 상세의 해외 가격 두 줄 (Stitch v3): 위 = 현지 원가 · 포함 항목·확인일, 아래 = 원화 환산 · 환율 기준일. 원가 모르면 원화만 */
+function priceBox(r) {
+  const L = locOf(r);
+  if (!L) return null;
+  const row = (a, b) => h('div', 'flex items-center justify-between gap-2', [a, b]);
+  if (r.현지가격1인) {
+    const n = priceNum(r.현지가격1인), c = curOf(r.현지가격1인, r), k = toKrw(n, c);
+    const note = join(...(String(r.현지가격1인).match(/\(([^)]+)\)/) || ['', ''])[1].split(/\s*[,·]\s*/), r.현지가격_확인일 ? String(r.현지가격_확인일).slice(2).replace(/-/g, '.') + ' 확인' : '');
+    return h('div', 'bg-toss-fill rounded-2xl p-3.5 flex flex-col gap-1 tabular-nums', [
+      row(h('span', 'text-[15px] font-bold text-toss-ink', n == null ? r.현지가격1인 : '1인 ' + curText(n, c)), note ? h('span', 'text-[12px] font-semibold text-toss-body text-right break-keep', note) : null),
+      k && c !== 'KRW' ? h('p', 'text-[13px] font-medium text-toss-muted', join(krwText(k), fxLine(c))) : null]);
+  }
+  const won = priceOf(r);
+  if (!won) return null;
+  return h('div', 'bg-toss-fill rounded-2xl p-3.5 flex flex-col gap-1 tabular-nums', [
+    row(h('span', 'text-[15px] font-bold text-toss-ink', won.replace(/^1인 /, '1인 약 ')), h('span', 'text-[12px] font-semibold text-toss-muted', '현지 원가 확인 전')),
+    fxLine(L.cur) ? h('p', 'text-[13px] font-medium text-toss-muted', fxLine(L.cur)) : null]);
 }
 
 /* ───── 환율: 웹 앱에서 하루 1번 받아 기기에 저장 (오프라인에서도 씀) ───── */

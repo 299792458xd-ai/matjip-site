@@ -1,0 +1,32 @@
+/* 모션 토큰 (1.2.6) — 속도·곡선은 이 파일 한 곳에서만 고침.
+   서비스용 모션만: 목록 추가·삭제·되돌리기. 시각 연출 없음. 차분하게 시작해서 조정 (상세.md 12/17 결정)
+   app.css(Tailwind 빌드) 뒤에 읽힘 */
+:root {
+  --m-fast: 140ms;    /* 누름·작은 표시 */
+  --m-base: 220ms;    /* 목록 들어옴·나감 */
+  --m-slow: 300ms;    /* 시트·화면 전환 */
+  --m-out: cubic-bezier(0.22, 1, 0.36, 1);   /* 들어올 때 (app.css --ease 와 같음) */
+  --m-in: cubic-bezier(0.4, 0, 1, 1);        /* 나갈 때 */
+  --m-rise: 8px;      /* 들어올 때 아래에서 올라오는 거리 */
+}
+
+/* 목록에 새로 들어온 줄 (추가·되돌리기) */
+.m-enter { animation: mEnter var(--m-base) var(--m-out) both; }
+@keyframes mEnter { from { opacity: 0; transform: translateY(var(--m-rise)) scale(0.98); } to { opacity: 1; transform: none; } }
+
+/* 목록에서 빠지는 줄: 흐려지며 높이를 접어 아래 줄이 자연스럽게 올라옴 (높이는 JS가 px로 고정 후 0으로) */
+.m-leave { overflow: hidden; pointer-events: none; transition: height var(--m-base) var(--m-in), opacity var(--m-fast) linear, transform var(--m-base) var(--m-in), margin var(--m-base) var(--m-in), padding var(--m-base) var(--m-in); }
+.m-leave.m-gone { opacity: 0; transform: translateX(-12px); padding-top: 0 !important; padding-bottom: 0 !important; margin-top: 0 !important; margin-bottom: 0 !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .m-enter { animation: none; }
+  .m-leave { transition: none; }
+}
+
+/* 지난 여행 장소 이름 줄 긋기 (Tailwind 빌드 밖이라 여기 둠) */
+.line-through { text-decoration-line: line-through; }
+/* 가족 공유 스위치 (Tailwind 빌드 밖) */
+.w-6 { width: 1.5rem; }
+.h-6 { height: 1.5rem; }
+.p-0\.5 { padding: 0.125rem; }
+.justify-start { justify-content: flex-start; }

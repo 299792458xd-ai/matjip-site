@@ -19,8 +19,31 @@ function plansOf(k) {
   const lim = new Date(Date.now() + 9 * 3600e3 - 7 * 864e5).toISOString().slice(0, 10);
   return V.list.filter(v => v.key === k && v.kind === '예정' && (v.date || '') >= lim).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 }
-/** 내 평점 = 평점을 준 가장 최근 방문 */
-function myRate(k) { const v = visitsOf(k).find(x => +x.rate > 0); return v ? +v.rate : 0; }
+/** 내 평점 = 평점을 준 방문들의 단순 평균 (1.2.6 — 전엔 가장 최근 하나) */
+const myRates = k => visitsOf(k).map(x => +x.rate).filter(x => x > 0);
+function myRate(k) { const a = myRates(k); return a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0; }
+/* ───── 가족 평점 (1.2.6 · 웹 앱 1.2.4 act family/share). 상세에만 보이고 추천 점수엔 안 섞음 ───── */
+const F = { list: [], share: { rate: true, memo: false }, ok: false };
+const avg = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0;
+/** 가게 하나의 가족 기록: 사람별 [{person, n, rate, menu, memo}] */
+function famOf(k) {
+  const by = {};
+  F.list.filter(v => v.key === k).sort((a, b) => String(b.date).localeCompare(String(a.date))).forEach(v => {
+    const p = by[v.person] || (by[v.person] = { person: v.person, n: 0, rates: [], menu: '', memo: '' });
+    p.n++; if (+v.rate > 0) p.rates.push(+v.rate); if (!p.menu && v.menu) p.menu = v.menu; if (!p.memo && v.memo) p.memo = v.memo;
+  });
+  return Object.values(by).map(p => Object.assign(p, { rate: avg(p.rates) }));
+}
+const famRate = k => avg(famOf(k).map(p => p.rate).filter(x => x > 0));
+const famWent = k => F.list.some(v => v.key === k);
+async function loadFamily() {
+  try { const j = await api(S.conn, { act: 'family' }); F.list = j.visits || []; F.share = j.share || F.share; F.ok = true; }
+  catch (e) { F.ok = false; }   // 예전 웹 앱(1.2.3 이하)이면 가족 기능 숨김
+}
+async function saveShare(sh) {
+  try { const j = await api(S.conn, { act: 'share', share: sh }); F.share = j.share || sh; toast('공유 설정을 바꿨어요'); }
+  catch (e) { toast('공유 설정을 못 바꿨어요 — 웹 앱 버전을 확인해 주세요'); }
+}
 const markOf = k => V.list.find(v => v.key === k && v.kind === '찜') || null;
 const tabOf = r => r.식당ID ? 'db' : r.구분 ? 'etc' : 'yt';
 
@@ -35,6 +58,7 @@ async function loadMine() {
       lsW('matjip.delq', []);
       const j = await api(S.conn, { act: 'visits' });
       V.person = j.person || ''; V.list = fixAgain((j.visits || []).map(v => Object.assign({ sync: true }, v))); vSave();
+      await loadFamily();
     } catch (e) { V.local = e.message === 'readonly'; }   // 예전 웹 앱: 이 기기에만
   }
   V.busy = false;

@@ -100,9 +100,9 @@ function drawDetail() {
   /* ── 위치 · 주차 (여행 탭에서 고른 이동수단을 따라감 — Stitch 8) ── */
   const mode = u.mode || (typeof draft === 'function' && draft().mode) || 'car';   // 이 화면에서 바꾸면 이 가게 길찾기에만 적용
   const aKo = addrKo(r) || (L_ ? '' : r.주소), aNat = addrNative(r);
-  const parkTone = { shop: ['bg-toss-green-soft/75', 'text-toss-green'], near: ['bg-toss-red-soft/70', 'text-toss-red'], no: ['bg-toss-red-soft/70', 'text-toss-red'], unk: ['bg-toss-fill', 'text-toss-muted'] }[p.k];
+  const parkTone = { shop: ['bg-toss-green-soft/75', 'text-toss-green'], deal: ['bg-toss-blue-soft', 'text-toss-bluet'], near: ['bg-toss-fill', 'text-toss-ink'], no: ['bg-toss-red-soft/70', 'text-toss-red'], unk: ['bg-toss-fill', 'text-toss-muted'] }[p.k];   // 주차 4단 (Stitch v3)
   const cnt = r.식당주차_대수 || (p.t.match(/(\d+)대/) || [])[1];
-  const parkTitle = p.k === 'shop' ? (cnt ? `가게 주차 ${cnt}대 가능` : '가게 주차 가능') : p.k === 'unk' ? '주차 조사 필요' : L_ ? '전용 주차 불가' : '주차 불가';
+  const parkTitle = p.k === 'shop' ? (cnt ? `가게 주차 ${cnt}대 가능` : '가게 주차 가능') : p.k === 'unk' ? '주차 미확인' : p.k === 'deal' ? '제휴 할인 주차' : p.k === 'near' ? '인근 유료 주차' : L_ ? '전용 주차 불가' : '주차 불가';
   const norm = x => String(x || '').replace(/^(가능|불가|있음|없음)\s*[\/—–-]\s*/, '').trim(), seen = [];
   const parkDesc = [p.k !== 'shop' && r.근처주차_이름 ? '인근 ' + r.근처주차_이름 + ' 이용' : '', r.식당주차_메모, p.k !== 'shop' ? r.근처주차_메모 : '', r.식당주차_요금].map(norm)
     .filter(x => { const k = x.replace(/\s/g, ''); if (!k || /^(가능|불가|있음|없음)$/.test(k) || parkTitle.replace(/\s/g, '').includes(k) || seen.some(y => y.includes(k) || k.includes(y))) return false; seen.push(k); return true; }).join(' · ');   // 같은 말 두 번 안 나오게
@@ -113,6 +113,17 @@ function drawDetail() {
       safe(r.타베로그) ? mapBtn(safe(r.타베로그), 'star', 'text-toss-star', '타베로그') : safe(r.레빗링크) ? mapBtn(safe(r.레빗링크), 'star', 'text-toss-star', '레빗가이드') : null].filter(Boolean)
     : [mapBtn(placeUrl('kakao', r), 'location_on', 'text-toss-star', '카카오맵'), mapBtn(placeUrl('naver', r), 'map', 'text-toss-green', '네이버 지도'), mapBtn(placeUrl('google', r), 'public', 'text-toss-body', '구글 지도')];
   const copyAddr = aNat || aKo, aBox = aNat || (!L_ ? aKo : '');
+  /* ── 가족 평점 (Stitch v3 기능 화면 1) — 아무도 안 간 가게는 안 보임 ── */
+  const fam = F.ok ? famOf(k) : [], fr = famRate(k);
+  const famSec = fam.length ? sec([
+    h('div', 'flex items-center justify-between gap-2', [
+      h('div', 'flex items-center gap-2', [h('h2', 'text-[17px] font-bold text-toss-ink', '가족 평점'), h('span', 'px-2 py-0.5 rounded-full bg-toss-fill text-toss-body text-[12px] font-bold tabular-nums', join(fr ? '평균 ' + fr.toFixed(1) : '', fam.length + '명'))]),
+      mr ? h('span', 'inline-flex items-center gap-1 text-[12px] font-semibold text-toss-muted tabular-nums', [ic('pets-f', 'text-[14px] text-toss-navy'), h('span', '', `내 ${mr.toFixed(1)}과 별도`)]) : null]),
+    h('div', 'flex flex-col gap-2', fam.map(p => h('div', 'rounded-2xl bg-toss-fill p-3.5 flex flex-col gap-2', [
+      h('div', 'flex items-center justify-between gap-2', [h('div', 'flex items-center gap-2', [h('span', 'text-[15px] font-bold text-toss-ink', p.person), h('span', 'text-[12px] text-toss-muted tabular-nums', `${p.n}회 방문`)]),
+        h('span', 'text-[14px] font-bold text-toss-ink tabular-nums', p.rate ? p.rate.toFixed(1) : '-')]),
+      p.menu || p.memo ? h('div', 'pt-2 border-t border-toss-line flex flex-col gap-1', [p.menu ? h('p', 'text-[12px] font-semibold text-toss-body break-keep', '먹은 메뉴 · ' + cut(p.menu, 60)) : null, p.memo ? h('p', 'text-[13px] text-toss-body break-keep', cut(p.memo, 120)) : null]) : null])))
+  ]) : null;
   const locSec = sec([
     h('div', 'flex items-center justify-between', [h('h2', 'text-[17px] font-bold text-toss-ink inline-flex items-center gap-1.5', [mode !== 'car' ? ic(mode === 'walk' ? 'directions_walk' : 'directions_transit', 'text-[20px] text-toss-body') : null, h('span', '', mode === 'walk' ? '위치 · 도보 안내' : mode === 'transit' ? '위치 · 대중교통 안내' : '위치 · 주차 안내')].filter(Boolean)),
       copyAddr ? btn('px-2.5 py-1 rounded-xl bg-toss-fill text-toss-body text-[12px] font-bold inline-flex items-center gap-1', [ic('content_copy', 'text-[14px]'), h('span', '', aNat ? '현지어 주소 복사' : '주소 복사')], e => copy(copyAddr, '주소를 복사했어요', e.currentTarget)) : null]),
@@ -137,7 +148,8 @@ function drawDetail() {
   const menuSec = sec([
     h('div', 'flex items-center justify-between gap-2', [
       h('h2', 'text-[17px] font-bold text-toss-ink inline-flex items-center gap-1.5', [ic(mi, 'text-[20px] text-toss-body'), h('span', '', '대표 메뉴'), ml && ml !== '메뉴' ? h('span', 'px-2 py-0.5 rounded-lg bg-toss-fill text-toss-muted text-[12px] font-bold', ml) : null]),
-      priceLine(r) ? h('span', 'text-[12px] font-semibold text-toss-muted tabular-nums', priceLine(r).replace(/^1인 (약 )?/, '1인 약 ')) : null]),
+      !L_ && priceLine(r) ? h('span', 'text-[12px] font-semibold text-toss-muted tabular-nums', priceLine(r).replace(/^1인 (약 )?/, '1인 약 ')) : null]),
+    priceBox(r),   // 해외: 가격 두 줄
     items.length ? h('div', 'flex flex-col gap-2 text-[14px]', items.map((m, i) => menuRow(r, u, m, i, L_, natFirst))) : h('p', 'text-[14px] text-toss-muted', '메뉴 정보가 아직 없어요'),
     orderCard(r, u, items, L_),
     hoursBlock(r, u)
@@ -158,7 +170,7 @@ function drawDetail() {
         btn('min-h-10 min-w-10 rounded-full inline-flex items-center justify-center ' + (on ? 'text-toss-bluet' : 'text-toss-muted'), ic(on ? 'bookmark-f' : 'bookmark', 'text-[21px]'), () => toggleMark(r), { 'aria-label': on ? '저장 해제' : '저장', 'aria-pressed': String(on) }),
         btn('min-h-10 min-w-10 rounded-full text-toss-body inline-flex items-center justify-center', ic('ios_share', 'text-[20px]'), async () => { const t = shareText(r); try { if (navigator.share) return void await navigator.share({ text: t }); } catch (e) { if (e.name === 'AbortError') return; } copy(t, '가게 정보를 복사했어요'); }, { 'aria-label': '공유' })])
     ]),
-    h('main', 'flex flex-col gap-3', [top, visitSec, locSec, menuSec, formSec, ytSec, h('div', 'h-4')].filter(Boolean)),
+    h('main', 'flex flex-col gap-3', [top, visitSec, famSec, locSec, menuSec, formSec, ytSec, h('div', 'h-4')].filter(Boolean)),
     h('div', 'fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-toss-card/90 backdrop-blur-xl border-t border-toss-line/80 rounded-t-3xl px-4 py-3 grid grid-cols-2 gap-2.5 z-20', [
       btn('min-h-12 px-4 rounded-2xl bg-toss-blue-soft text-toss-bluet text-[15px] font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap', [ic('directions', 'text-[20px]'), h('span', '', L_ ? '현지 길찾기' : '길찾기')], () => goRoute(r, mode)),
       tripBtn(r)
