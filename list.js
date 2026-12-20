@@ -484,9 +484,10 @@ function moreSheet(r) {
     row('info', '상세 정보 보기', () => openDetail(r)),
     row('check_circle', '방문 기록 남기기', () => visitSheet(r, null, 'new')),
     row('luggage', tripHas(r) ? '여행 일정에서 빼기' : '여행 일정에 담기', () => tripPick(r)),
+    abroad(r) ? null : row('directions_car', '카카오T 택시 부르기', () => callTaxi(ptOf(r))),
     row('content_copy', '가게 정보 · 주소 복사', () => copy(shareText(r), '가게 정보 복사했어요')),
     row('delete', '내 목록에서 빼기 (숨김)', () => { lsW('matjip.hidden', [...hidden(), keyOf(r)]); resetPool(); refresh(); toast('목록에서 뺐어요 — 설정에서 다시 볼 수 있어요'); }, true)
-  ])]);
+  ].filter(Boolean))]);
 }
 function shareText(r) {
   return [fullName(r), r.주소, menuText(r) && '메뉴: ' + menuText(r), parkOf(r).t, placeUrl(mapPref(), r)].filter(Boolean).join('\n');
@@ -613,7 +614,9 @@ function drawResults() {
 let DETAIL = null;
 /** 상세 열기. from = 누른 카드 → 카드 이름이 상세 제목으로 이어짐 (View Transitions, 안 되는 브라우저·동작 줄이기면 바로 바뀜) */
 function openDetail(r, from) {
-  const go = () => { DETAIL = r; show('detail'); drawDetail(); window.scrollTo(0, 0); };
+  // 자리표시를 먼저 띄우고 내용은 그다음 화면에 그림 → 누르면 바로 반응하고, 내용은 부드럽게 들어옴
+  const go = () => { DETAIL = r; show('detail'); detailSkeleton(r); window.scrollTo(0, 0);
+    requestAnimationFrame(() => setTimeout(() => { if (DETAIL !== r || S.view !== 'detail') return; drawDetail(); const b = $('vDetail').firstElementChild; if (b && !calm()) b.classList.add('m-fill'); }, 60)); };
   const t = from && from.querySelector && from.querySelector('h2');
   if (!t || !document.startViewTransition || calm()) return go();
   t.style.viewTransitionName = 'shop-name'; DETAIL_FROM = from.dataset.k || null;

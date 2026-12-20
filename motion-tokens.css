@@ -35,3 +35,20 @@
 ::view-transition-group(shop-name) { animation-duration: var(--m-base); animation-timing-function: var(--m-out); }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--m-fast); }
 @media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
+
+/* 아이폰은 16px보다 작은 입력칸을 누르면 화면을 확대함 → 손가락으로 쓰는 기기에서는 16px로 */
+@media (pointer: coarse) { input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px !important; } }
+
+/* 상세 내용이 자리표시를 대신해 들어올 때 */
+.m-fill { animation: mFill var(--m-base) ease-out both; }
+@keyframes mFill { from { opacity: 0.35; } to { opacity: 1; } }
+
+/* 여행 카드: 밀면 뒤에 '빼기', 손잡이는 바로 끌림 */
+#tStops { position: relative; }
+#tStops .trip-item:not(.lift) { position: relative; z-index: 1; }
+.swipe-bg { position: absolute; left: 0; right: 0; z-index: 0; display: flex; align-items: center; justify-content: flex-end; padding-right: 1.5rem; }
+.drag-h { touch-action: none; cursor: grab; padding: 12px 6px 12px 0; }
+.no-bar { scrollbar-width: none; }
+.no-bar::-webkit-scrollbar { display: none; }
+textarea { resize: none; }
+@media (prefers-reduced-motion: reduce) { .m-fill { animation: none; } }

@@ -3,7 +3,7 @@
    데이터는 이 파일에 없음. 맛집사이트.gs 웹 앱에서 열쇠로 받음.
    오프라인 저장(IndexedDB)은 '이 기기에 저장'을 켠 기기에서만, 열쇠가 막히거나 [지우기] 하면 같이 지움 */
 
-const VER = '1.2.6';   // 사이트 파일 버전
+const VER = '1.2.7';   // 사이트 파일 버전
 const SKEY = 'matjip.conn', PKEY = 'matjip.pending';
 const URL_OK = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]{20,}\/exec$/;
 const KEY_OK = /^[A-Za-z0-9_-]{43}$/;
@@ -175,7 +175,8 @@ function menuLabel(r) {
 /** 주차 상태: shop(가게 주차 · 초록) / near(가게 불가 + 근처 있음 · 빨강) / no(불가 · 빨강) / unk(조사 필요 · 회색) */
 /** 주차 4단 (Stitch v3): shop 전용 / deal 제휴 할인 / near 인근 유료 / unk 미확인 (+ no: 가게도 인근도 없음) */
 const PARK_DEAL = /제휴|할인|무료\s*지원|주차\s*지원|주차권|도장|영수증/;
-function parkOf(r) {
+const parkOf = r => r._pk || (r._pk = parkOf_(r));   // 시트 값은 안 바뀌니 가게마다 한 번만 판정
+function parkOf_(r) {
   if (!isDb(r)) return { k: 'unk', t: '주차 미확인' };
   const memo = r.식당주차_메모 || '', n = (memo.match(/(\d{1,3})\s*대(?!당|기|까지|\s*당)/) || [])[1];   // '1대당 2시간' 은 대수가 아님
   if (/근처|인근|건너|맞은편|공영|타워|빌딩/.test(memo) && PARK_DEAL.test(memo)) return { k: 'deal', t: '제휴 할인 주차' };   // '근처 주차장 이용, 영수증 할인' = 가게 주차 아님

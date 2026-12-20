@@ -24,9 +24,10 @@ function dayHours(r, i) {
   const info = dayInfo({ hours: r.영업시간, closed: r.정기휴무 }, dateOfDow(i));
   if (!info) return seg_ ? { off: false, main: seg_.slice(d.length).trim(), note: '', ranges: [] } : null;
   if (info.off) return { off: true, main: '정기 휴무', note: '', ranges: [] };
+  if (!info.ranges.length) return { off: false, main: '시간 확인', note: '', ranges: [] };
   const rs = info.ranges, a = rs[0][0], b = rs[rs.length - 1][1];
   const note = join(info.breaks.length ? '브레이크타임 ' + info.breaks.map(([x, y]) => `${hm2(x)} – ${hm2(y)}`).join(', ') : '', info.last != null ? `${hm2(info.last)} 라스트오더` : '');
-  return { off: false, main: `${hm2(a)} – ${hm2(b)}`, note, ranges: rs, last: info.last };
+  return { off: false, main: a === 0 && b === 1440 ? '24시간 영업' : `${hm2(a)} – ${hm2(b)}`, note, ranges: rs, last: info.last };
 }
 /** 오늘 지금 상태 글자 */
 function nowBadge(dh) {
@@ -39,7 +40,29 @@ function nowBadge(dh) {
 }
 const cntText = n => { const x = +String(n || '').replace(/,/g, ''); return !x ? '' : x >= 10000 ? `(${(Math.round(x / 1000) / 10).toString()}만)` : `(${x.toLocaleString('ko-KR')})`; };
 
+/** 상세 그리기. 값 하나가 이상해도 빈 화면이 되지 않게: 오류면 안내와 지도 버튼 */
 function drawDetail() {
+  try { drawDetail_(); } catch (e) {
+    console.error('상세 그리기 실패', e);
+    const r = DETAIL;
+    $('vDetail').replaceChildren(h('div', 'p-4', h('section', 'bg-toss-card rounded-3xl p-6 flex flex-col items-center text-center gap-3', [
+      h('div', 'w-12 h-12 rounded-2xl bg-toss-fill text-toss-muted flex items-center justify-center', ic('info', 'text-[26px]')),
+      h('div', 'flex flex-col gap-1', [h('h2', 'text-[17px] font-bold text-toss-ink break-keep', fullName(r)), h('p', 'text-[13px] text-toss-muted break-keep', '이 가게 정보를 보여주지 못했어요.')]),
+      h('div', 'grid grid-cols-2 gap-2 w-full', [btn('min-h-11 rounded-2xl bg-toss-fill text-toss-ink text-[14px] font-bold', '뒤로', () => history.back()), btn('min-h-11 rounded-2xl bg-toss-blue text-white text-[14px] font-bold', '지도에서 보기', () => openUrl(placeUrl(mapPref(), r)))])])));
+  }
+}
+/** 상세가 열리는 동안의 자리표시 (Stitch 여행시트_상세로딩). 이름은 이미 아니까 제목 자리에 바로 넣음 → 카드 이름에서 이어짐 */
+function detailSkeleton(r) {
+  const bar = c => h('div', c + ' rounded-lg bg-toss-fill animate-pulse');
+  const box = ws => h('div', 'mx-4 rounded-3xl bg-toss-card p-5 flex flex-col gap-3', [bar('h-4 w-24'), h('div', 'flex flex-col gap-2', ws.map(w => bar('h-3 ' + w)))]);
+  $('vDetail').replaceChildren(h('div', 'flex flex-col gap-3', [
+    h('section', 'bg-toss-card rounded-b-3xl px-5 pt-5 pb-6 flex flex-col gap-4', [
+      h('div', 'flex items-start gap-3.5', [h('div', 'w-14 h-14 rounded-2xl bg-toss-fill animate-pulse shrink-0'),
+        h('div', 'flex flex-col gap-2 flex-1 min-w-0', [h('h1', 'text-[23px] font-bold text-toss-ink leading-snug break-keep', fullName(r)), bar('h-3 w-1/2')])]),
+      h('div', 'grid grid-cols-3 gap-2.5', [0, 1, 2].map(() => h('div', 'h-12 rounded-2xl bg-toss-fill animate-pulse')))]),
+    box(['w-full', 'w-2/3', 'w-1/2']), box(['w-full', 'w-2/3', 'w-1/2'])], { 'aria-busy': 'true' }));
+}
+function drawDetail_() {
   const r = DETAIL; if (!r) return;
   const u = duFor(r), k = keyOf(r), vs = visitsOf(k), plans = plansOf(k), mr = myRate(k), p = parkOf(r), on = !!markOf(k), L_ = locOf(r);
   const nat = nameNative(r), ko = fullName(r), items = menuItems(r), [mi, ml] = menuLabel(r);

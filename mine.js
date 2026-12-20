@@ -10,10 +10,24 @@ const OLD_AGAIN = { 보통: '경험', 별로: '비추', '또 갈래': '재방문
 const WHO = ['혼자', '가족', '친구', '연인', '직장·모임', '기타'];   // Stitch v2. 예전 값(부모님·데이트·단체)은 그대로 보임
 const TABN = { db: '우리DB', yt: '유튜브', etc: '기타' };
 const fixAgain = list => (list.forEach(v => { if (OLD_AGAIN[v.again]) v.again = OLD_AGAIN[v.again]; }), list);
-const vSave = () => lsW(VKEY, V.list);
+const vSave = () => { VIDX = null; lsW(VKEY, V.list); };
 const vid = () => 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const vKey = v => (v.date || '') + (v.time || '') + String(v.at || 0).padStart(14, '0');
-const visitsOf = k => V.list.filter(v => v.key === k && v.kind !== '예정' && v.kind !== '찜').sort((a, b) => vKey(b).localeCompare(vKey(a)));
+/** 가게별 기록 묶음. 목록을 그릴 때 가게마다 기록 전체를 훑지 않게 한 번만 묶음 — 그 순간의 작업이 끝나면 버려서 옛 값이 안 남음 */
+let VIDX = null;
+function vIdx() {
+  if (VIDX && VIDX.src === V.list && VIDX.n === V.list.length) return VIDX;
+  VIDX = { src: V.list, n: V.list.length, visit: new Map(), mark: new Map() };
+  V.list.forEach(v => {
+    if (v.kind === '찜') { if (!VIDX.mark.has(v.key)) VIDX.mark.set(v.key, v); return; }
+    if (v.kind === '예정') return;
+    const a = VIDX.visit.get(v.key); a ? a.push(v) : VIDX.visit.set(v.key, [v]);
+  });
+  VIDX.visit.forEach(a => a.sort((x, y) => vKey(y).localeCompare(vKey(x))));
+  queueMicrotask(() => { VIDX = null; });
+  return VIDX;
+}
+const visitsOf = k => (vIdx().visit.get(k) || []).slice();
 /** 예정: 지난 지 7일 안 된 것만 (시트 줄은 안 지움) */
 function plansOf(k) {
   const lim = new Date(Date.now() + 9 * 3600e3 - 7 * 864e5).toISOString().slice(0, 10);
@@ -44,7 +58,7 @@ async function saveShare(sh) {
   try { const j = await api(S.conn, { act: 'share', share: sh }); F.share = j.share || sh; toast('공유 설정을 바꿨어요'); }
   catch (e) { toast('공유 설정을 못 바꿨어요 — 웹 앱 버전을 확인해 주세요'); }
 }
-const markOf = k => V.list.find(v => v.key === k && v.kind === '찜') || null;
+const markOf = k => vIdx().mark.get(k) || null;
 const tabOf = r => r.식당ID ? 'db' : r.구분 ? 'etc' : 'yt';
 
 /** 데이터를 처음 받은 뒤(또는 열쇠 종류가 바뀐 뒤) 기록 불러오기 */

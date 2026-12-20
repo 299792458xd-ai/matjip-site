@@ -35,10 +35,10 @@ function refresh() {
 /** 여행 탭에서 맛집 탭으로 올 때: 오늘 이후 날짜의 여행이면 다음 식당 도착 시각(없으면 12:00) 기준 영업 안내 */
 function tripHintOf() {
   const d = draft();
-  if (!d.date || d.date < today() || !d.stops.length) return null;
-  const i = d.stops.findIndex(s => s.kind === '식당' && !(d.go && d.go.done[s.key])), t = i >= 0 && stopTime(i);
+  if (!d.date || dayDate(d, nDays(d)) < today() || !d.stops.length) return null;
+  const i = d.stops.findIndex(s => s.kind === '식당' && stopDate(d, s) >= today() && !(d.go && d.go.done[s.uid])), t = i >= 0 && stopTime(i);
   const m = t && t.arrive ? toMin(t.arrive.slice(11)) : null;
-  return { date: d.date, min: m != null ? m : 12 * 60 };
+  return { date: i >= 0 ? stopDate(d, d.stops[i]) : d.date < today() ? today() : d.date, min: m != null ? m : 12 * 60 };
 }
 function goTab(t) {
   if (!S.conn) return;
