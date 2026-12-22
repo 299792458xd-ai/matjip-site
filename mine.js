@@ -261,7 +261,7 @@ function lineRate(t) {
 }
 /** 남은 말 → 가게 후보 (이름에 다 들어가는 곳). 뒤 말을 하나씩 떼며 다시 찾음 */
 function lineStore(words) {
-  const P = pool();
+  const P = pool().concat(offRows());
   const tries = [words, words.map(w => w.replace(/(에서|에|은|는|이|가|을|를|도|랑|하고)$/, '')).filter(Boolean)];
   for (let cut = 0; cut < Math.min(3, words.length); cut++) for (const ws of tries) {
     const q = ws.slice(0, ws.length - cut).join(' '); if (!q) continue;
@@ -315,13 +315,15 @@ function lineSheet(fixed) {
   const paintFoot = () => { const n = ready().length; ok.textContent = n ? n + '곳 기록' : '기록'; ok.disabled = !n; ok.className = 'flex-1 min-h-12 rounded-2xl text-[15px] font-bold tabular-nums ' + (n ? 'bg-toss-blue text-white' : 'bg-toss-fill text-toss-muted'); fix.hidden = !(n === 1 && cards.length === 1); };
   const cardEl = c => {
     const e = h('div', 'rounded-2xl bg-toss-fill p-4 flex flex-col gap-3');
+    const offBtn = () => btn('w-full min-h-11 rounded-2xl bg-toss-blue-soft text-toss-bluet text-[14px] font-bold', '이 이름으로 기록', () => { c.r = offRow(c.q); c.status = 'ok'; draw(); paintFoot(); });
     const draw = () => {
       const dl = h('span', 'text-[12px] font-semibold text-toss-muted shrink-0 tabular-nums', dayLabel(c.date.date) + (c.date.label ? ' · ' + c.date.label : ''));
-      if (c.status === 'none') return e.replaceChildren(h('div', 'flex items-start justify-between gap-2', [h('p', 'text-[14px] font-bold text-toss-ink break-keep', `'${c.q}'${josa(c.q, '을', '를').slice(c.q.length)} 목록에서 못 찾았어요`), dl]),
+      if (c.status === 'none') return e.replaceChildren(h('div', 'flex items-start justify-between gap-2', [h('p', 'text-[14px] font-bold text-toss-ink break-keep', `'${c.q}'${josa(c.q, '은', '는').slice(c.q.length)} 목록에 없는 곳이에요`), dl]),
+        offBtn(),
         btn('w-full min-h-11 rounded-2xl bg-toss-card text-toss-bluet text-[14px] font-bold inline-flex items-center justify-center gap-1.5', [ic('search', 'text-[18px]'), h('span', '', '가게 찾기')], () => { closeSheet('reuse'); SQ.q = c.q; openSearch(); }));
       if (c.status === 'pick') return e.replaceChildren(h('div', 'flex items-start justify-between gap-2', [h('p', 'text-[14px] font-bold text-toss-ink break-keep', `'${c.q}' 비슷한 가게가 ${c.cands.length}곳 있어요`), dl]),
         h('div', 'flex flex-col gap-1.5', c.cands.map(r => btn('w-full min-h-11 px-3.5 py-2 rounded-2xl bg-toss-card text-left flex items-center justify-between gap-2', [h('span', 'min-w-0', [h('span', 'block text-[14px] font-bold text-toss-ink truncate', fullName(r)), h('span', 'block text-[12px] text-toss-muted truncate', join(areaOf(r), cultOf(r)))]), h('span', 'text-[12px] font-bold text-toss-bluet shrink-0', '이 가게')],
-          () => { c.r = r; c.status = 'ok'; c.dup = V.list.some(v => v.kind === '방문' && v.key === keyOf(r) && v.date === c.date.date); draw(); paintFoot(); }))));
+          () => { c.r = r; c.status = 'ok'; c.dup = V.list.some(v => v.kind === '방문' && v.key === keyOf(r) && v.date === c.date.date); draw(); paintFoot(); }))), offBtn());
       const r = c.r, lab = h('span', 'text-[13px] font-bold tabular-nums shrink-0 ' + (c.rate ? 'text-toss-bluet' : 'text-toss-muted'), c.rate ? c.rate.toFixed(1) + '점' : '평점 없음');
       const paw = pawPicker(c.rate, v => { c.rate = v || 0; rollSet(lab, c.rate ? c.rate.toFixed(1) + '점' : '평점 없음'); lab.className = 'text-[13px] font-bold tabular-nums shrink-0 ' + (c.rate ? 'text-toss-bluet' : 'text-toss-muted'); }, 22);
       paw.box.classList.replace('bg-toss-fill', 'bg-toss-card'); paw.box.classList.add('flex-1', 'min-w-0');

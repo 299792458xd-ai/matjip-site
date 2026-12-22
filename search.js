@@ -43,16 +43,26 @@ function near(q, h) {
   }
   return false;
 }
+/** 가게 하나의 검색용 글자 (한 번만 만들어 둠) */
+function idxRow(r, cols) {
+  if (r._h !== undefined) return;
+  if (typeof nameKo === 'function') r._ko = nameKo(r);   // 해외 가게 한국어 이름(메모의 구글 상호 등)도 찾게
+  r._h = jamo(cols.map(k => r[k] || '').join(' ') + ' ' + (r._ko || ''));
+  r._n = jamo(cols.slice(0, 5).map(k => r[k] || '').join(' ') + ' ' + (r._ko || ''));   // _n: 이름·한국어이름·현지이름·지점·식당
+  r._m = jamo(MENU_COLS.map(k => r[k] || '').join(' '));   // 메뉴 글자 (분류 태그 말고 실제 메뉴)
+}
+/** 첫 검색이 멈칫하지 않게 검색용 글자를 미리 조금씩 (한 번에 6ms) */
+let WARM = 0;
+function warmIndex(rows, cols) {
+  clearTimeout(WARM); let i = 0;
+  const step = () => { const t = performance.now(); while (i < rows.length && performance.now() - t < 6) idxRow(rows[i++], cols); if (i < rows.length) WARM = setTimeout(step, 30); };
+  WARM = setTimeout(step, 700);
+}
 /** rows에서 검색어(띄어쓰기=그리고)에 맞는 줄. 정확히 맞는 게 없는 단어만 오타 허용으로 다시 찾음 */
 function search(rows, text, cols) {
   const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return { rows, fuzzy: [] };
-  rows.forEach(r => { if (r._h === undefined) {
-    if (typeof nameKo === 'function') r._ko = nameKo(r);   // 해외 가게 한국어 이름(메모의 구글 상호 등)도 찾게
-    r._h = jamo(cols.map(k => r[k] || '').join(' ') + ' ' + (r._ko || ''));
-    r._n = jamo(cols.slice(0, 5).map(k => r[k] || '').join(' ') + ' ' + (r._ko || ''));   // _n: 이름·한국어이름·현지이름·지점·식당
-    r._m = jamo(MENU_COLS.map(k => r[k] || '').join(' '));   // 메뉴 글자 (분류 태그 말고 실제 메뉴)
-  } });
+  rows.forEach(r => idxRow(r, cols));
   const fuzzy = [], nameTests = [], menuTests = [];
   const tests = words.map(w => {
     const fs = forms(w);

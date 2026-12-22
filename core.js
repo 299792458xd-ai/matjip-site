@@ -198,6 +198,7 @@ function rateLine(r, withCnt) {
 }
 /** 유튜브 평가 '강추 2 · 좋음 1' → 유튜버 몇 명이 뭐라 했나 */
 function ytWord(r) {
+  if (r.구분 === '직접 기록') return '목록에 없는 곳';
   const m = [...String(r.평가 || '').matchAll(/(\S+?)\s*(\d+)/g)];
   const ch = new Set(String(r.채널 || '').split(',').map(x => x.trim()).filter(Boolean)).size;
   const best = m.find(x => x[1] === '강추');
@@ -340,7 +341,8 @@ function sheetDrag(box) {
   const up = e => {
     if (y0 == null || e.pointerId !== id) return;
     y0 = null; const fast = dy > 40 && dy / Math.max(1, Date.now() - t0) > 0.6;
-    if (dy > 110 || fast) { box.style.transition = 'transform 220ms cubic-bezier(0.22,1,0.36,1)'; box.style.transform = 'translateY(100%)'; if (SHEET && SHEET.box === box) closeSheet(); }
+    if (dy > 110 || fast) { box.style.transition = 'transform 250ms cubic-bezier(0.3,0.45,0.5,1)';   // 놓는 순간 확 튀지 않게 손가락 속도로 이어짐
+      box.style.transform = 'translateY(100%)'; if (SHEET && SHEET.box === box) closeSheet(); }
     else if (moved) { box.style.transition = 'transform 220ms cubic-bezier(0.22,1,0.36,1)'; box.style.transform = ''; setTimeout(() => { if (y0 == null) { box.style.transition = ''; box.classList.remove('sheet-pull'); } }, 240); }
     dy = 0;
   };

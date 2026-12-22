@@ -498,6 +498,10 @@ function rowOfStop(s) {
   const k = s.from || (s.ext ? '' : s.key); if (!k) return null;
   return [S.data.db, S.data.yt, S.data.etc].map(l => (l || []).find(r => keyOf(r) === k)).find(Boolean) || null;
 }
+/** 가게 줄. 목록에 없는 곳이면 기록용 줄 (숙소·주차장은 빼고) */
+const visitRowOf = s => rowOfStop(s) || (s.kind === '숙소' || s.kind === '주차' ? null : offRow(s.name, s.from || s.key));
+/** 상세를 열 수 있는 줄: 목록에 있거나, 없어도 내가 기록한 곳 */
+const openRowOf = s => { const r = visitRowOf(s); return r && (rowOfStop(s) || visitsOf(keyOf(r)).length) ? r : null; };
 /** 지금 가는 곳 = 여행 중 카드가 그 칸을 대신함 (바보가 고른 B). 다 마쳤으면 null */
 const goStop = d => d.go ? d.stops.find(s => !d.go.done[s.uid]) || null : null;
 /** 다시 그린 뒤 목록 칸이 제자리에서 스르륵 옮겨 가고, 새로 들어온 칸은 서서히 보임 */
@@ -525,7 +529,7 @@ function focusCard() {
   const bar = h('div', 'bar-fill h-full rounded-full bg-toss-blue'); bar.style.width = from + '%';
   if (from !== pct) requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.width = pct + '%'; }));
   const t = s && stopTime(i), legIn = s && d.result && d.result.legs[i];
-  const row = s && rowOfStop(s), recOpen = s && g.rec === s.uid;
+  const row = s && openRowOf(s), vrow = s && visitRowOf(s), recOpen = s && g.rec === s.uid;
   const body = h('div', 'flex flex-col gap-4'), info = h('div', 'flex flex-col gap-3'), sw = T.swap; T.swap = null;   // 버튼은 안 움직이고 장소 정보만 바뀜 (바보)
   /** 다음 장소로: 다녀온 곳은 왼쪽으로 나가고 다음 곳이 오른쪽에서 옴 (바보가 고른 A). 되돌리기는 반대로 */
   const swapTo = dir => { T.swap = { dir, info, panel }; T.swapAt = Date.now(); T.barFrom = pct; };
@@ -533,7 +537,7 @@ function focusCard() {
   const advance = v => { if (busy()) return; g.rec = null; T.recDraft = null; swapTo(1); flipRows(() => setDone(s, v)); };
   const check = () => {
     if (!s || busy()) return;
-    if (row && !V.list.some(v => v.key === keyOf(row) && v.date === today() && v.kind === '방문')) { g.rec = s.uid; T.recFresh = true; saveDraft(); drawTrip(); }
+    if (vrow && !V.list.some(v => v.key === keyOf(vrow) && v.date === today() && v.kind === '방문')) { g.rec = s.uid; T.recFresh = true; saveDraft(); drawTrip(); }
     else advance('done');
   };
   let panel = null;
@@ -543,7 +547,7 @@ function focusCard() {
     const paw = pawPicker(rec.rate, v => { rec.rate = v; rollSet(val, v ? `${v.toFixed(1)} / 5` : '안 매김'); }, 22);
     const memo = h('input', 'w-full h-10 rounded-xl bg-toss-fill border-0 px-3 text-[13px] text-toss-ink placeholder:text-toss-muted', null, { type: 'text', placeholder: '한줄 메모 남기기 (선택)', maxlength: '200', value: rec.memo, on: { input: e => { rec.memo = e.target.value; } } });
     const save = btn('min-h-10 px-2 rounded-xl bg-toss-blue text-white text-[13px] font-bold whitespace-nowrap', '저장하고 다음으로', async () => {
-      const sent = await morphBtn(save, () => saveVisit({ id: vid(), date: today(), key: keyOf(row), name: fullName(row), tab: TABN[tabOf(row)], who: '', kind: '방문', time: hhmm(), menu: '', memo: memo.value.trim(), again: '', rate: rec.rate ? String(rec.rate) : '' }));
+      const sent = await morphBtn(save, () => saveVisit({ id: vid(), date: today(), key: keyOf(vrow), name: fullName(vrow), tab: TABN[tabOf(vrow)], who: '', kind: '방문', time: hhmm(), menu: '', memo: memo.value.trim(), again: '', rate: rec.rate ? String(rec.rate) : '' }));
       if (sent) toast('방문 기록 저장 · 누구랑·만족도는 상세에서 고칠 수 있어요'); advance('done');
     });
     panel = h('div', 'acc go-panel' + (T.recFresh ? ' shut' : ''), h('div', '', h('div', 'bg-toss-card rounded-2xl p-4 flex flex-col gap-3 shadow-sm border border-toss-blue/25', [
@@ -653,7 +657,7 @@ function stopCard(s, i) {
   c.dataset.uid = s.uid; c.dataset.day = dayOf(s);   // 끌기·빼기가 이 카드를 찾음
   c.addEventListener('click', e => {   // 카드 누르면 가게 상세 (끌기·밀기 직후는 무시)
     if (T.edit || Date.now() < (T.noClick || 0) || e.target.closest('button,a,input')) return;
-    const row = rowOfStop(s); if (row) openDetail(row);
+    const row = openRowOf(s); if (row) openDetail(row);
   });
   return c;
 }
@@ -821,18 +825,18 @@ function dateSheet(d) {
   const dt = h('input', 'w-full min-h-12 rounded-2xl bg-toss-fill border-0 px-3.5 text-[15px] font-bold text-toss-ink tabular-nums', null, { type: 'date', value: d.date || today(), 'aria-label': '여행 날짜' });
   sheet('여행 날짜 바꾸기', nDays(d) > 1 ? '1일차 날짜예요. 다음 일차는 하루씩 뒤로 따라가요' : null, [dt, btn('w-full min-h-12 rounded-2xl bg-toss-blue text-white text-[15px] font-bold', '저장', () => { if (dt.value) { d.date = dt.value; d.now = null; changed(d, true, '날짜 바뀜'); } closeSheet(); drawTrip(); })]);
 }
-/** 여행에 넣은 가게를 한 번에 방문 기록 (Stitch 10차 7). only = 그 일차만. 카카오에서 찾은 곳·목록에 없는 곳은 기록 못 함 */
+/** 여행에 넣은 가게를 한 번에 방문 기록 (Stitch 10차 7). only = 그 일차만. 카카오에서 찾은 곳·목록에 없는 곳도 이름으로 기록 */
 function tripVisitSheet(d, only) {
-  const res = d.result, seen = new Set(), items = [], bad = new Set(), checked = d.go && Object.keys(d.go.done).length;
+  const res = d.result, seen = new Set(), items = [], checked = d.go && Object.keys(d.go.done).length;
   d.stops.forEach((s, i) => {
     if ((only && dayOf(s) !== only) || s.kind === '숙소' || s.kind === '주차') return;
     const date = stopDate(d, s); if (!date || date > today()) return;
-    const row = rowOfStop(s); if (!row) { bad.add(s.key); return; }
+    const row = visitRowOf(s);
     const k = keyOf(row); if (seen.has(k + date)) return; seen.add(k + date);
     const t = res && res.times[i], done = V.list.some(v => v.kind === '방문' && v.key === k && v.date === date);
     items.push({ row, date, day: dayOf(s), time: t && t.arrive ? t.arrive.slice(11) : '', done, on: !done && (!checked || d.go.done[s.uid] === 'done'), rate: 0, again: '' });
   });
-  if (!items.length) return toast(bad.size ? '목록에 있는 가게가 없어서 기록할 수 없어요' : '기록할 수 있는 곳이 없어요');
+  if (!items.length) return toast('기록할 수 있는 곳이 없어요');
   const ok = btn('', '');
   const count = () => { const n = items.filter(x => x.on).length; rollSet(ok, n + '곳 기록'); ok.disabled = !n; ok.className = 'w-full min-h-12 rounded-2xl text-[15px] font-bold tabular-nums ' + (n ? 'bg-toss-blue text-white' : 'bg-toss-fill text-toss-muted'); };
   const card = x => {
@@ -854,7 +858,6 @@ function tripVisitSheet(d, only) {
   const many = new Set(items.map(x => x.day)).size > 1 || nDays(d) > 1, body = [];
   let cur = 0;
   items.forEach(x => { if (many && x.day !== cur) { cur = x.day; body.push(h('p', 'px-1 pt-1 text-[13px] font-bold text-toss-muted tabular-nums', `${x.day}일차 · ${dayLabel(x.date)}`)); } body.push(card(x)); });
-  if (bad.size) body.push(h('p', 'px-1 text-[12px] text-toss-muted break-keep', `목록에 없는 곳 ${bad.size}곳은 기록할 수 없어요`));
   ok.onclick = () => {
     const pick = items.filter(x => x.on); if (!pick.length) return;
     const vs = pick.map(x => ({ id: vid(), date: x.date, key: keyOf(x.row), name: fullName(x.row), tab: TABN[tabOf(x.row)], who: '', kind: '방문', time: x.time, menu: '', memo: '', again: x.again, rate: x.rate ? String(x.rate) : '' }));
@@ -1047,7 +1050,7 @@ function stopSheet(s, i) {
       save]),
     h('div', 'rounded-2xl border border-toss-line divide-y divide-toss-line overflow-hidden', [
       row('near_me', '지금 시간·지금 위치에서 시작', () => { s.stay = stay; s.memo = memoV(); startNow(d, s); }),   // 바꾼 머무는 시간이 사라지지 않게
-      rowOfStop(s) ? row('storefront', '가게 상세 보기', () => { closeSheet('reuse'); openDetail(rowOfStop(s)); }) : null,
+      openRowOf(s) ? row('storefront', '가게 상세 보기', () => { closeSheet('reuse'); openDetail(openRowOf(s)); }) : visitRowOf(s) ? row('edit_note', '방문 기록 남기기', () => { closeSheet('reuse'); visitSheet(visitRowOf(s), null, 'new'); }) : null,
       inKr(s) || !located(s) ? row('directions_car', '카카오T 택시 부르기', () => callTaxi(withGeo(s))) : null,
       row('swap_horiz', '다른 장소로 교체', () => { closeSheet('reuse'); addSheet('', false, s); })
     ].filter(Boolean))]);
