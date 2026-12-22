@@ -757,7 +757,7 @@ function settingsSheet() {
       h('p', 'text-[12px] text-toss-muted break-keep px-1', '기록은 관리자가 관리하는 시트에 저장돼요.')]) : null,
     hid ? btn('w-full min-h-11 px-3.5 rounded-2xl bg-toss-fill text-toss-ink text-[15px] font-semibold flex items-center gap-2.5', [ic('refresh', 'text-[20px] text-toss-body'), h('span', '', `목록에서 뺀 가게 ${hid}곳 다시 보기`)], () => { lsW('matjip.hidden', []); resetPool(); closeSheet(); refresh(); toast('다시 보이게 했어요'); }) : null,
     btn('w-full min-h-11 px-3.5 rounded-2xl bg-toss-fill text-toss-ink text-[15px] font-semibold flex items-center gap-2.5', [ic('key', 'text-[20px] text-toss-body'), h('span', '', '연결 · 데이터 · 가족 초대')], () => { closeSheet('reuse'); openSetup(''); }),
-    h('p', 'text-[12px] text-toss-muted text-center', `사이트 v${VER} · 웹 앱 ${S.app ? 'v' + S.app : '연결 전'}` + (V.person ? ' · 기록 이름 ' + V.person : '') + (S.role === 'w' ? ' · 쓰기 열쇠' : S.conn ? ' · 가족(읽기) 열쇠' : '')),
+    h('p', 'text-[12px] text-toss-muted text-center', `사이트 v${VER} · 웹 앱 ${S.app ? 'v' + S.app : '연결 전'}` + (V.err ? ' · 기록 못 받음 (' + V.err + ')' : V.person ? ` · 기록 ${V.person} ${V.list.length}개` + (V.list.some(v => v.sync !== true) ? `, 못 올린 것 ${V.list.filter(v => v.sync !== true).length}개` : '') : '') + (S.role === 'w' ? ' · 쓰기 열쇠' : S.conn ? ' · 가족(읽기) 열쇠' : '')),
     h('a', 'text-[11px] text-toss-muted text-center underline-offset-2 underline', '환율 출처: ExchangeRate-API', { href: 'https://www.exchangerate-api.com', target: '_blank', rel: 'noopener noreferrer' })
   ]);
 }

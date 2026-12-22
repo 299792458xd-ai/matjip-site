@@ -75,32 +75,39 @@ async function saveShare(sh) {
 const markOf = k => vIdx().mark.get(vk(k)) || null;
 const tabOf = r => r.식당ID ? 'db' : r.구분 ? 'etc' : 'yt';
 
+/** 시트에서 받은 기록 + 아직 못 올린 이 기기 기록 (지우는 중인 것은 뺌) */
+function mergeMine(j, mine) {
+  const del = new Set(lsJ('matjip.delq', [])), left = mine.filter(v => v.sync !== true), ids = new Set(left.map(v => v.id));
+  V.person = j.person || ''; V.err = '';
+  return fixAgain((j.visits || []).filter(v => !ids.has(v.id) && !del.has(v.id)).map(v => Object.assign({ sync: true }, v)).concat(left));
+}
+const NETERR = /^(net|timeout|http)$/;
 /** 데이터를 처음 받은 뒤(또는 열쇠 종류가 바뀐 뒤) 기록 불러오기 */
 async function loadMine() {
   if (V.busy || V.role === S.role) return;
   V.busy = true; V.role = S.role; V.list = fixAgain(lsJ(VKEY, []));
   if (S.role) {
     try {
-      for (const v of V.list.filter(x => x.sync !== true)) { await api(S.conn, { act: 'visit', v }); v.sync = true; vSave(); }   // 이 기기에만 있던 것 먼저 올림
-      for (const id of lsJ('matjip.delq', [])) await api(S.conn, { act: 'delVisit', id });
-      lsW('matjip.delq', []);
+      // 이 기기에만 있던 것 먼저 올림. 하나가 안 올라가도 나머지와 받아오기는 계속 (12/23: 여기서 멈춰 다른 기기 기록이 안 보였음)
+      for (const v of V.list.filter(x => x.sync !== true)) { try { await api(S.conn, { act: 'visit', v }); v.sync = true; vSave(); } catch (e) { if (NETERR.test(e.message)) throw e; } }
+      for (const id of lsJ('matjip.delq', [])) { try { await api(S.conn, { act: 'delVisit', id }); lsW('matjip.delq', lsJ('matjip.delq', []).filter(x => x !== id)); } catch (e) { if (NETERR.test(e.message)) throw e; } }
       const j = await api(S.conn, { act: 'visits' });
-      V.person = j.person || ''; V.list = fixAgain((j.visits || []).map(v => Object.assign({ sync: true }, v))); vSave();
+      V.list = mergeMine(j, V.list); vSave();
       V.at = Date.now(); await loadFamily();
-    } catch (e) { V.local = e.message === 'readonly'; }   // 예전 웹 앱: 이 기기에만
+    } catch (e) { V.local = e.message === 'readonly'; V.err = e.message; V.at = V.at || 1; }   // 예전 웹 앱: 이 기기에만
   }
   V.busy = false;
   if (window.refresh) refresh();
 }
-/** 켜 둔 화면으로 돌아오면 다른 기기에서 남긴 기록을 다시 받음 (2분에 한 번까지). 못 올린 기록이 있으면 건드리지 않음 */
+/** 켜 둔 화면으로 돌아오면 다른 기기에서 남긴 기록을 다시 받음 (2분에 한 번까지). 못 올린 기록은 그대로 둠 */
 async function pullMine() {
   if (V.busy || !V.at || Date.now() - V.at < 120000 || document.hidden) return;
-  V.at = Date.now(); const busy = () => V.list.some(x => x.sync !== true) || lsJ('matjip.delq', []).length, was = V.list, n = was.length; if (busy()) return;
+  V.at = Date.now(); const was = V.list, n = was.length;
   try {
-    const j = await api(S.conn, { act: 'visits' }); if (V.list !== was || was.length !== n || busy()) return;   // 받는 사이에 고쳤으면 그쪽이 먼저
-    const sig = l => l.map(v => ['id', 'date', 'time', 'kind', 'rate', 'again', 'menu', 'memo', 'who'].map(k => v[k] || '').join('|')).sort().join('\n'), now = fixAgain((j.visits || []).map(v => Object.assign({ sync: true }, v)));
+    const j = await api(S.conn, { act: 'visits' }); if (V.list !== was || was.length !== n) return;   // 받는 사이에 고쳤으면 그쪽이 먼저
+    const sig = l => l.map(v => ['id', 'date', 'time', 'kind', 'rate', 'again', 'menu', 'memo', 'who'].map(k => v[k] || '').join('|')).sort().join('\n'), now = mergeMine(j, was);
     if (sig(now) === sig(was)) return;
-    V.person = j.person || ''; V.list = now; vSave(); if (S.view !== 'detail' && !SHEET && window.refresh) refresh();   // 쓰던 칸이 지워지지 않게 상세·시트에서는 다음에 그릴 때
+    V.list = now; vSave(); if (S.view !== 'detail' && !SHEET && window.refresh) refresh();   // 쓰던 칸이 지워지지 않게 상세·시트에서는 다음에 그릴 때
   } catch (e) { }
 }
 document.addEventListener('visibilitychange', pullMine); addEventListener('focus', pullMine);
