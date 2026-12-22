@@ -13,25 +13,39 @@ const fixAgain = list => (list.forEach(v => { if (OLD_AGAIN[v.again]) v.again = 
 const vSave = () => { VIDX = null; lsW(VKEY, V.list); };
 const vid = () => 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const vKey = v => (v.date || '') + (v.time || '') + String(v.at || 0).padStart(14, '0');
+/** 기록의 가게 열쇠 → 지금 카드의 열쇠. 유튜브·카카오로 남긴 뒤 [식당]에 들어온 가게도 예전 기록이 이어지게 (시트 값은 안 바꿈)
+    ① 유튜브 줄의 '우리DB' ② [식당] 카카오맵 주소의 장소 번호 ③ '…점'까지 이름이 똑같은 [식당]이 하나뿐일 때 */
+let ALIAS = null;
+function vk(k, name) {
+  if (!/^[kn]:/.test(k || '') && !/\|/.test(k || '')) return k;
+  const src = [S.data.db, S.data.yt, S.data.etc];
+  if (!ALIAS || src.some((x, i) => x !== ALIAS.src[i])) {
+    ALIAS = { src, m: new Map(), nm: new Map() }; const db = src[0] || [], ids = new Set(db.map(r => r.식당ID));
+    db.forEach(r => { const p = String(r.카카오맵 || '').match(/kakao\.com\/(\d+)/), n = nm_(fullName(r)); if (p) ALIAS.m.set('k:' + p[1], r.식당ID); if (/점$/.test(n)) ALIAS.nm.set(n, ALIAS.nm.has(n) ? '' : r.식당ID); });
+    [src[1], src[2]].forEach(l => (l || []).forEach(r => { if (ids.has(r.우리DB)) ALIAS.m.set(keyOf(r), r.우리DB); }));
+  }
+  return ALIAS.m.get(k) || (name && ALIAS.nm.get(nm_(name))) || k;
+}
+const vkey = v => vk(v.key, v.name);
 /** 가게별 기록 묶음. 목록을 그릴 때 가게마다 기록 전체를 훑지 않게 한 번만 묶음 — 그 순간의 작업이 끝나면 버려서 옛 값이 안 남음 */
 let VIDX = null;
 function vIdx() {
   if (VIDX && VIDX.src === V.list && VIDX.n === V.list.length) return VIDX;
   VIDX = { src: V.list, n: V.list.length, visit: new Map(), mark: new Map() };
   V.list.forEach(v => {
-    if (v.kind === '찜') { if (!VIDX.mark.has(v.key)) VIDX.mark.set(v.key, v); return; }
+    if (v.kind === '찜') { const m = vkey(v); if (!VIDX.mark.has(m)) VIDX.mark.set(m, v); return; }
     if (v.kind === '예정') return;
-    const a = VIDX.visit.get(v.key); a ? a.push(v) : VIDX.visit.set(v.key, [v]);
+    const k = vkey(v), a = VIDX.visit.get(k); a ? a.push(v) : VIDX.visit.set(k, [v]);
   });
   VIDX.visit.forEach(a => a.sort((x, y) => vKey(y).localeCompare(vKey(x))));
   queueMicrotask(() => { VIDX = null; });
   return VIDX;
 }
-const visitsOf = k => (vIdx().visit.get(k) || []).slice();
+const visitsOf = k => (vIdx().visit.get(vk(k)) || []).slice();
 /** 예정: 지난 지 7일 안 된 것만 (시트 줄은 안 지움) */
 function plansOf(k) {
   const lim = new Date(Date.now() + 9 * 3600e3 - 7 * 864e5).toISOString().slice(0, 10);
-  return V.list.filter(v => v.key === k && v.kind === '예정' && (v.date || '') >= lim).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  return V.list.filter(v => vkey(v) === vk(k) && v.kind === '예정' && (v.date || '') >= lim).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 }
 /** 내 평점 = 평점을 준 방문들의 단순 평균 (1.2.6 — 전엔 가장 최근 하나) */
 const myRates = k => visitsOf(k).map(x => +x.rate).filter(x => x > 0);
@@ -42,14 +56,14 @@ const avg = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0;
 /** 가게 하나의 가족 기록: 사람별 [{person, n, rate, menu, memo}] */
 function famOf(k) {
   const by = {};
-  F.list.filter(v => v.key === k).sort((a, b) => String(b.date).localeCompare(String(a.date))).forEach(v => {
+  F.list.filter(v => vk(v.key) === vk(k)).sort((a, b) => String(b.date).localeCompare(String(a.date))).forEach(v => {
     const p = by[v.person] || (by[v.person] = { person: v.person, n: 0, rates: [], menu: '', memo: '' });
     p.n++; if (+v.rate > 0) p.rates.push(+v.rate); if (!p.menu && v.menu) p.menu = v.menu; if (!p.memo && v.memo) p.memo = v.memo;
   });
   return Object.values(by).map(p => Object.assign(p, { rate: avg(p.rates) }));
 }
 const famRate = k => avg(famOf(k).map(p => p.rate).filter(x => x > 0));
-const famWent = k => F.list.some(v => v.key === k);
+const famWent = k => F.list.some(v => vk(v.key) === vk(k));
 async function loadFamily() {
   try { const j = await api(S.conn, { act: 'family' }); F.list = j.visits || []; F.share = j.share || F.share; F.ok = true; }
   catch (e) { F.ok = false; }   // 예전 웹 앱(1.2.3 이하)이면 가족 기능 숨김
@@ -58,7 +72,7 @@ async function saveShare(sh) {
   try { const j = await api(S.conn, { act: 'share', share: sh }); F.share = j.share || sh; toast('공유 설정을 바꿨어요'); }
   catch (e) { toast('공유 설정을 못 바꿨어요 — 웹 앱 버전을 확인해 주세요'); }
 }
-const markOf = k => vIdx().mark.get(k) || null;
+const markOf = k => vIdx().mark.get(vk(k)) || null;
 const tabOf = r => r.식당ID ? 'db' : r.구분 ? 'etc' : 'yt';
 
 /** 데이터를 처음 받은 뒤(또는 열쇠 종류가 바뀐 뒤) 기록 불러오기 */
@@ -72,12 +86,24 @@ async function loadMine() {
       lsW('matjip.delq', []);
       const j = await api(S.conn, { act: 'visits' });
       V.person = j.person || ''; V.list = fixAgain((j.visits || []).map(v => Object.assign({ sync: true }, v))); vSave();
-      await loadFamily();
+      V.at = Date.now(); await loadFamily();
     } catch (e) { V.local = e.message === 'readonly'; }   // 예전 웹 앱: 이 기기에만
   }
   V.busy = false;
   if (window.refresh) refresh();
 }
+/** 켜 둔 화면으로 돌아오면 다른 기기에서 남긴 기록을 다시 받음 (2분에 한 번까지). 못 올린 기록이 있으면 건드리지 않음 */
+async function pullMine() {
+  if (V.busy || !V.at || Date.now() - V.at < 120000 || document.hidden) return;
+  V.at = Date.now(); const busy = () => V.list.some(x => x.sync !== true) || lsJ('matjip.delq', []).length, was = V.list, n = was.length; if (busy()) return;
+  try {
+    const j = await api(S.conn, { act: 'visits' }); if (V.list !== was || was.length !== n || busy()) return;   // 받는 사이에 고쳤으면 그쪽이 먼저
+    const sig = l => l.map(v => ['id', 'date', 'time', 'kind', 'rate', 'again', 'menu', 'memo', 'who'].map(k => v[k] || '').join('|')).sort().join('\n'), now = fixAgain((j.visits || []).map(v => Object.assign({ sync: true }, v)));
+    if (sig(now) === sig(was)) return;
+    V.person = j.person || ''; V.list = now; vSave(); if (S.view !== 'detail' && !SHEET && window.refresh) refresh();   // 쓰던 칸이 지워지지 않게 상세·시트에서는 다음에 그릴 때
+  } catch (e) { }
+}
+document.addEventListener('visibilitychange', pullMine); addEventListener('focus', pullMine);
 /** 돌려주는 값: 시트에 못 올려서 알림을 띄웠으면 false (이 기기엔 저장됨) */
 async function saveVisit(v) {
   ordFreeze();
@@ -296,7 +322,7 @@ function lineParse(text, fixed) {
     else if (cards.length) merge(cards[cards.length - 1], o);
     else Object.assign(pend, val(o));
   }
-  cards.forEach(c => { c.date = c.date || date || { date: today(), label: '오늘' }; c.dup = !!(c.r && V.list.some(v => v.kind === '방문' && v.key === keyOf(c.r) && v.date === c.date.date)); });
+  cards.forEach(c => { c.date = c.date || date || { date: today(), label: '오늘' }; c.dup = !!(c.r && V.list.some(v => v.kind === '방문' && vkey(v) === vk(keyOf(c.r)) && v.date === c.date.date)); });
   return cards;
 }
 function lineSheet(fixed) {
@@ -323,7 +349,7 @@ function lineSheet(fixed) {
         btn('w-full min-h-11 rounded-2xl bg-toss-card text-toss-bluet text-[14px] font-bold inline-flex items-center justify-center gap-1.5', [ic('search', 'text-[18px]'), h('span', '', '가게 찾기')], () => { closeSheet('reuse'); SQ.q = c.q; openSearch(); }));
       if (c.status === 'pick') return e.replaceChildren(h('div', 'flex items-start justify-between gap-2', [h('p', 'text-[14px] font-bold text-toss-ink break-keep', `'${c.q}' 비슷한 가게가 ${c.cands.length}곳 있어요`), dl]),
         h('div', 'flex flex-col gap-1.5', c.cands.map(r => btn('w-full min-h-11 px-3.5 py-2 rounded-2xl bg-toss-card text-left flex items-center justify-between gap-2', [h('span', 'min-w-0', [h('span', 'block text-[14px] font-bold text-toss-ink truncate', fullName(r)), h('span', 'block text-[12px] text-toss-muted truncate', join(areaOf(r), cultOf(r)))]), h('span', 'text-[12px] font-bold text-toss-bluet shrink-0', '이 가게')],
-          () => { c.r = r; c.status = 'ok'; c.dup = V.list.some(v => v.kind === '방문' && v.key === keyOf(r) && v.date === c.date.date); draw(); paintFoot(); }))), offBtn());
+          () => { c.r = r; c.status = 'ok'; c.dup = V.list.some(v => v.kind === '방문' && vkey(v) === vk(keyOf(r)) && v.date === c.date.date); draw(); paintFoot(); }))), offBtn());
       const r = c.r, lab = h('span', 'text-[13px] font-bold tabular-nums shrink-0 ' + (c.rate ? 'text-toss-bluet' : 'text-toss-muted'), c.rate ? c.rate.toFixed(1) + '점' : '평점 없음');
       const paw = pawPicker(c.rate, v => { c.rate = v || 0; rollSet(lab, c.rate ? c.rate.toFixed(1) + '점' : '평점 없음'); lab.className = 'text-[13px] font-bold tabular-nums shrink-0 ' + (c.rate ? 'text-toss-bluet' : 'text-toss-muted'); }, 22);
       paw.box.classList.replace('bg-toss-fill', 'bg-toss-card'); paw.box.classList.add('flex-1', 'min-w-0');

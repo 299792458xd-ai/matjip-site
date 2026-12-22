@@ -537,7 +537,7 @@ function focusCard() {
   const advance = v => { if (busy()) return; g.rec = null; T.recDraft = null; swapTo(1); flipRows(() => setDone(s, v)); };
   const check = () => {
     if (!s || busy()) return;
-    if (vrow && !V.list.some(v => v.key === keyOf(vrow) && v.date === today() && v.kind === '방문')) { g.rec = s.uid; T.recFresh = true; saveDraft(); drawTrip(); }
+    if (vrow && !V.list.some(v => vkey(v) === vk(keyOf(vrow)) && v.date === today() && v.kind === '방문')) { g.rec = s.uid; T.recFresh = true; saveDraft(); drawTrip(); }
     else advance('done');
   };
   let panel = null;
@@ -833,7 +833,7 @@ function tripVisitSheet(d, only) {
     const date = stopDate(d, s); if (!date || date > today()) return;
     const row = visitRowOf(s);
     const k = keyOf(row); if (seen.has(k + date)) return; seen.add(k + date);
-    const t = res && res.times[i], done = V.list.some(v => v.kind === '방문' && v.key === k && v.date === date);
+    const t = res && res.times[i], done = V.list.some(v => v.kind === '방문' && vkey(v) === vk(k) && v.date === date);
     items.push({ row, date, day: dayOf(s), time: t && t.arrive ? t.arrive.slice(11) : '', done, on: !done && (!checked || d.go.done[s.uid] === 'done'), rate: 0, again: '' });
   });
   if (!items.length) return toast('기록할 수 있는 곳이 없어요');
