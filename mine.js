@@ -80,6 +80,7 @@ async function loadMine() {
 }
 /** 돌려주는 값: 시트에 못 올려서 알림을 띄웠으면 false (이 기기엔 저장됨) */
 async function saveVisit(v) {
+  ordFreeze();
   let ok = true;
   v.at = Date.now();
   const i = V.list.findIndex(x => x.id === v.id);
@@ -93,13 +94,13 @@ async function saveVisit(v) {
   return ok;
 }
 async function delVisit(id) {
-  V.list = V.list.filter(x => x.id !== id); vSave();
+  ordFreeze(); V.list = V.list.filter(x => x.id !== id); vSave();
   if (S.role) try { await api(S.conn, { act: 'delVisit', id }); } catch (e) { if (e.message !== 'readonly') lsW('matjip.delq', lsJ('matjip.delq', []).concat(id)); }
 }
 /** 찜(북마크) 켜고 끄기 — [찜·방문]에 종류=찜 줄 하나 */
 let MARKQ = Promise.resolve();
 async function toggleMark(r) {
-  const k = keyOf(r), m = markOf(k);
+  const k = keyOf(r), m = markOf(k); ordFreeze();
   // 화면은 바로 바꾸고 시트에는 뒤에서 순서대로 (빨리 두 번 눌러도 안 꼬이게)
   if (m) { V.list = V.list.filter(x => x.id !== m.id); vSave(); toast('저장 해제'); MARKQ = MARKQ.then(() => delVisit(m.id)); }
   else { const v = { id: vid(), date: today(), key: k, name: fullName(r), tab: TABN[tabOf(r)], who: '', kind: '찜', time: '', menu: '', memo: '', again: '', rate: '' }; V.list.push(v); vSave(); popMark('mark:' + k); toast('저장했어요'); MARKQ = MARKQ.then(() => V.list.some(x => x.id === v.id) ? saveVisit(v) : null); }
@@ -108,42 +109,56 @@ async function toggleMark(r) {
 }
 
 /* ───── 발자국 평점 (0.5점 단위) — Stitch v2_2 ───── */
-const PAW_GAP = 150;   // 한 걸음 간격(ms)
+const PAW_GAP = 150, PAW_OUT = 70, PAW_HALF = 1 / 3;   // 한 걸음 간격(ms): 찍힐 때 / 지워질 때. PAW_HALF = 한 칸에서 반점이 되는 왼쪽 폭 (반반이면 반점이 너무 잘 나옴, 바보)
 function pawPicker(val, onChange, size) {
   let cur = +val || 0;
   const label = h('span', 'text-[13px] font-bold text-toss-navy tabular-nums');
-  const fills = [], slots = [];
+  const fills = [], slots = [], ghosts = [];   // ghosts = 빈 자리 표시. 점수가 조금이라도 들어간 칸에서는 안 보임 (바보)
   for (let i = 0; i < 5; i++) {
     const f = h('span', 'paw-fill absolute inset-0 flex items-center justify-center pointer-events-none', ic('pets-f', `text-[${size || 24}px] text-toss-navy`));
     fills.push(f);
-    slots.push(h('div', 'relative flex-1 min-h-9 inline-flex items-center justify-center', [ic('pets-f', `text-[${size || 24}px] text-toss-muted/30`), f]));
+    const g = h('span', 'inline-flex', ic('pets-f', `text-[${size || 24}px] text-toss-muted/30`)); ghosts.push(g);
+    slots.push(h('div', 'relative flex-1 min-h-9 inline-flex items-center justify-center', [g, f]));
   }
+  /** 이미 찍힌 발자국을 누름: 점수를 내리거나 같은 점수를 다시 눌러도 누른 발자국은 꾹 눌림 (바보) */
+  let down = null, up1 = null;
+  const press = () => { const f = fills[Math.ceil(cur) - 1]; if (f && !calm()) f.animate([{ transform: 'none' }, { transform: 'scale(0.72)', offset: 0.35 }, { transform: 'scale(0.72)', offset: 0.5, easing: 'ease-out' }, { transform: 'none' }], 420); };
   /** was = 바꾸기 전 점수: 늘면 앞에서부터 한 걸음씩 눈에 꾹 찍히고, 줄면 뒤에서부터 빠짐 */
   const paint = was => {
+    if (down) [[down, cur <= 0], [up1, cur >= 5]].forEach(([b, off]) => { b.disabled = off; b.style.opacity = off ? '0.35' : ''; });   // 더 못 내리고 올리면 흐리게
     rollSet(label, cur ? `${cur.toFixed(1)} / 5.0` : '안 매김');
     const move = was != null && was !== cur && !calm(), up = cur > was, from = Math.floor(Math.min(was || 0, cur)), to = Math.ceil(Math.max(was || 0, cur)) - 1;
-    fills.forEach((f, i) => { const d = cur - i, hit = move && i >= from && i <= to, wait = hit ? (up ? i - from : to - i) * PAW_GAP : 0;
+    fills.forEach((f, i) => { const d = cur - i, hit = move && i >= from && i <= to, wait = hit ? (up ? (i - from) * PAW_GAP : (to - i) * PAW_OUT) : 0;
       f.getAnimations().forEach(a => a.cancel());
-      f.style.transition = move && !up ? `clip-path 160ms cubic-bezier(0.22,1,0.36,1) ${wait}ms` : '';
+      f.style.transition = move && !up && d >= 0.5 ? `clip-path 160ms cubic-bezier(0.22,1,0.36,1) ${wait}ms` : '';
+      const g = ghosts[i], half = (was || 0) - i >= 0.5;   // half = 이미 반이 찍혀 있던 칸
+      g.getAnimations().forEach(a => a.cancel()); g.style.opacity = d >= 0.5 ? '0' : '';
+      if (hit && up && !half) g.animate([{ transform: 'none', opacity: 1 }, { transform: 'scale(0.72)', opacity: 0 }], { duration: 147, delay: wait, fill: 'backwards' });   // 빈 자리도 같이 눌리며 사라짐 → 뒤에 안 비침
+      if (hit && !up && d < 0.5) {   // 지워질 때: 뒤에서부터 살짝 작아지며 옅어지고, 빈 자리가 돌아옴
+        const c = half && (was - i) < 1 ? 'inset(0 50% 0 0)' : 'inset(0 0 0 0)';
+        f.animate([{ transform: 'none', opacity: 1, clipPath: c }, { transform: 'scale(0.8)', opacity: 0, clipPath: c }], { duration: 200, delay: wait, easing: 'cubic-bezier(0.22,1,0.36,1)', fill: 'backwards' });
+        g.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, delay: wait + 100, easing: 'ease-out', fill: 'backwards' });
+      }
       if (hit && up) f.animate([   // 바보가 고른 B: 제자리에서 꾹 눌려 자국이 생김
-        { transform: 'scale(1)', opacity: 0 },
-        { transform: 'scale(0.72)', opacity: 1, offset: 0.35 },
+        Object.assign({ transform: 'scale(1)', opacity: half ? 1 : 0 }, half ? { clipPath: 'inset(0 50% 0 0)' } : {}),
+        Object.assign({ transform: 'scale(0.72)', opacity: 1, offset: 0.35 }, half ? { clipPath: 'inset(0 0 0 0)' } : {}),
         { transform: 'scale(0.72)', opacity: 1, offset: 0.5, easing: 'ease-out' },
         { transform: 'none', opacity: 1 }], { duration: 420, delay: wait, fill: 'backwards' });
       f.style.clipPath = d >= 1 ? 'inset(0 0 0 0)' : d >= 0.5 ? 'inset(0 50% 0 0)' : 'inset(0 100% 0 0)'; });
+    if (move && !up) press();
   };
   const set = v => { const was = cur; cur = v <= 0 ? 0 : Math.max(0.5, Math.min(5, Math.round(v * 2) / 2)); if (cur === was) return; paint(was); onChange(cur); };
   const track = h('div', 'flex-1 flex items-center justify-between touch-none select-none cursor-pointer', slots, { role: 'slider', 'aria-label': '내 평점', 'aria-valuemin': '0', 'aria-valuemax': '5', tabindex: '0' });
   let drag = false;
-  const at = x => { const b = track.getBoundingClientRect(); set(Math.ceil(Math.max(0.05, Math.min(1, (x - b.left) / b.width)) * 10) / 2); };
-  track.addEventListener('pointerdown', e => { drag = true; try { track.setPointerCapture(e.pointerId); } catch (x) { } at(e.clientX); });
+  const at = x => { const b = track.getBoundingClientRect(); const p = Math.max(0.01, Math.min(4.99, (x - b.left) / b.width * 5)), i = Math.floor(p); set(i + (p - i < PAW_HALF ? 0.5 : 1)); };
+  track.addEventListener('pointerdown', e => { drag = true; try { track.setPointerCapture(e.pointerId); } catch (x) { } const was = cur; at(e.clientX); if (cur === was) press(); });
   track.addEventListener('pointermove', e => { if (drag) at(e.clientX); });
   track.addEventListener('pointerup', () => { drag = false; });
   track.addEventListener('pointercancel', () => { drag = false; });
   track.addEventListener('keydown', e => { if (e.key === 'ArrowRight') set(cur + 0.5); if (e.key === 'ArrowLeft') set(cur - 0.5); });
   const step = (d, t) => btn('w-8 h-8 rounded-xl bg-toss-card text-toss-body text-[16px] font-bold shadow-sm inline-flex items-center justify-center shrink-0', t, () => set(cur + d), { 'aria-label': `0.5점 ${d > 0 ? '높이기' : '낮추기'}` });
-  paint();
-  return { label, box: h('div', 'bg-toss-fill rounded-2xl px-2 py-2 flex items-center justify-between gap-1', [step(-0.5, '−'), track, step(0.5, '+')]) };
+  down = step(-0.5, '−'); up1 = step(0.5, '+'); paint();
+  return { label, box: h('div', 'bg-toss-fill rounded-2xl px-2 py-2 flex items-center justify-between gap-1', [down, track, up1]) };
 }
 
 /** 방문 기록 남기기 시트 (Stitch v2_2 A-2). mode: new · edit · plan(예정 → 방문) · quick(여행 중 빠른 기록) */
@@ -293,7 +308,7 @@ function lineSheet(fixed) {
   const fix = btn('min-h-12 px-4 rounded-2xl bg-toss-fill text-toss-ink text-[14px] font-bold inline-flex items-center gap-1 shrink-0', [ic('edit', 'text-[16px]'), h('span', '', '고쳐서 기록')], () => { const c = ready()[0]; if (!c) return; closeSheet('reuse'); visitSheet(c.r, recOf(c), 'fill'); });
   const ok = btn('', '기록', async () => {
     const vs = ready().map(recOf); if (!vs.length) return;
-    closeSheet(); V.list.push(...vs); vSave(); if (window.refresh) refresh();
+    closeSheet(); ordFreeze(); V.list.push(...vs); vSave(); if (window.refresh) refresh();
     toast(vs.length > 1 ? `${vs.length}곳을 방문으로 남겼어요` : '방문으로 남겼어요', '되돌리기', async () => { for (const v of vs) await delVisit(v.id); toast('되돌렸어요'); if (window.refresh) refresh(); });
     for (const v of vs) await saveVisit(v);   // 이 기기엔 바로, 시트엔 하나씩
   });

@@ -9,11 +9,13 @@ function show(v) {
   const over = v === 'search' || v === 'detail' || v === 'setup';
   if (over) {
     const prev = S.view, y = window.scrollY;
-    pushLayer({ close: () => { if (S.view === 'search' && window.saveRecentQ) saveRecentQ(); const back = () => { S.view = prev; paint(); refresh(); window.scrollTo(0, y); }; if (S.view === 'detail' && window.backTransition) backTransition(back); else { S.view = prev; paint(); refresh(); requestAnimationFrame(() => window.scrollTo(0, y)); } } });
+    pushLayer({ close: () => { if (S.view === 'search' && window.saveRecentQ) saveRecentQ(); const back = () => { S.view = prev; paint(); refresh(); window.scrollTo(0, y); }; if ((S.view === 'detail' || S.view === 'search') && window.backTransition) backTransition(back); else { S.view = prev; paint(); refresh(); requestAnimationFrame(() => window.scrollTo(0, y)); } } });
   } else BASE.tab = v;
   S.view = v; paint();
 }
 function paint() {
+  if (SIDE_END) SIDE_END();
+  freeY();
   VIEWS.forEach(x => { const e = $('v' + x[0].toUpperCase() + x.slice(1)); if (!e) return; const on = x === S.view; if (on && e.hidden) { e.classList.remove('view-in'); void e.offsetWidth; e.classList.add('view-in'); } e.hidden = !on; });
   $('nav').hidden = !(S.view === 'list' || S.view === 'trip');
   $('nav').querySelectorAll('button').forEach(b => {
@@ -42,10 +44,12 @@ function tripHintOf() {
 }
 function goTab(t) {
   if (!S.conn) return;
+  BASE.jump = true;   // 탭으로 바로 갈 때는 상세를 닫는 움직임 없이
   while (H.stack.length) { const l = H.stack.pop(); l.close('pop'); H.pend++; history.back(); }   // 위에 뜬 화면은 닫고
+  BASE.jump = false;
   if (SHEET) closeSheet('pop');
   if (t === 'list' && S.view === 'trip') L.tripHint = tripHintOf(); else if (t === 'list') L.tripHint = null;
-  show(t); refresh(); window.scrollTo(0, 0);
+  pageSlide(() => { show(t); refresh(); window.scrollTo(0, 0); });
 }
 
 /* ───── 데이터: 우리DB 먼저, 유튜브·기타는 뒤에서 조용히 ───── */

@@ -60,6 +60,7 @@ function search(rows, text, cols) {
     menuTests.push(r => fs.some(f => r._n.includes(f) || r._m.includes(f)));
     const exact = r => fs.some(f => r._h.includes(f));
     if (rows.some(exact)) return exact;
+    if (!/^[\p{L}\p{N}]{1,12}$/u.test(w.replace(/[·,()\/\-.]/g, ''))) return exact;   // 아주 긴 말·이모지는 오타로 안 봄 (모든 가게와 견주느라 1초쯤 멈췄음)
     fuzzy.push(w);
     return r => fs.some(f => near(f, r._h));
   });

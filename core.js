@@ -297,7 +297,7 @@ let SHEET = null;
 function sheet(title, label, body, opt) {
   opt = opt || {};
   let layer = null;
-  const re = !!SHEET, from = !opt.from || calm() ? null : re ? SHEET.from : TAP && Date.now() - TAP.t < 500 ? TAP : null;   // from: 누른 버튼에서 펼쳐짐 (필터 시트)
+  const re = !!SHEET, h0 = re && !opt.center && !SHEET.center ? SHEET.box.offsetHeight : 0;
   if (SHEET) { layer = SHEET.layer; SHEET.back.remove(); SHEET.box.remove(); }   // 시트 → 시트: 기록 칸은 그대로, 다시 올라오는 움직임 없이
   const back = h('div', (re ? '' : 'scrim-in ') + 'fixed inset-0 bg-toss-scrim/40 z-30 max-w-md mx-auto', null, { on: { click: () => closeSheet() } });
   let box;
@@ -309,7 +309,7 @@ function sheet(title, label, body, opt) {
     ].concat(body), { role: 'dialog', 'aria-modal': 'true', 'aria-label': typeof title === 'string' ? title : title.textContent });
     box = h('div', 'fixed inset-0 z-40 flex items-center justify-center pointer-events-none max-w-md mx-auto ' + (opt.full ? 'p-0' : 'p-3'), panel);   // full: 점원에게 보여줄 땐 화면 가득
     back.className = 'scrim-in fixed inset-0 bg-toss-ink/65 z-30 max-w-md mx-auto';   // 흐림 효과는 폰에서 버벅여서 뺌
-  } else box = h('section', (re || from ? '' : 'sheet-in ') + 'fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-toss-card rounded-t-3xl p-5 pb-7 z-40 flex flex-col gap-3.5 shadow-2xl max-h-[85vh] overflow-y-auto', [
+  } else box = h('section', (re ? '' : 'sheet-in ') + 'fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-toss-card rounded-t-3xl p-5 pb-7 z-40 flex flex-col gap-3.5 shadow-2xl max-h-[85vh] overflow-y-auto', [
     h('div', 'sheet-grab shrink-0', h('div', 'w-10 h-1 rounded-full bg-toss-line mx-auto')),
     h('div', 'sheet-grab flex items-center justify-between gap-2', [
       h('div', 'min-w-0', [h('h2', 'text-[18px] font-bold text-toss-ink break-keep', title), label ? h('p', 'text-[12px] font-medium text-toss-muted mt-0.5 break-keep', label) : null]),
@@ -317,10 +317,11 @@ function sheet(title, label, body, opt) {
     ])
   ].concat(body), { role: 'dialog', 'aria-modal': 'true', 'aria-label': typeof title === 'string' ? title : title.textContent });
   document.body.append(back, box);
-  if (from) { const q = box.getBoundingClientRect(); box.style.transformOrigin = `${from.x - q.left}px ${from.y - q.top}px`; if (!re) box.classList.add('origin-in'); }
+  const dh = h0 ? box.offsetHeight - h0 : 0;   // 열린 채로 칸이 늘고 줄면 위쪽 끝이 미끄러짐
+  if (Math.abs(dh) > 1 && !calm()) box.animate([{ transform: `translateY(${dh}px)`, boxShadow: `0 ${Math.max(0, -dh)}px 0 rgb(var(--card))` }, { transform: 'none', boxShadow: '0 0 0 rgb(var(--card))' }], { duration: 240, easing: 'cubic-bezier(0.22,1,0.36,1)' });
   if (!opt.center) sheetDrag(box);
   if (!layer) { layer = { close: how => closeSheet(how) }; pushLayer(layer); }
-  SHEET = { back, box, layer, from, onClose: opt.onClose, center: !!opt.center };
+  SHEET = { back, box, layer, onClose: opt.onClose, center: !!opt.center };
   document.documentElement.style.overflow = 'hidden';   // 창 뒤 화면이 같이 스크롤되지 않게
   return box;
 }
@@ -350,7 +351,7 @@ function closeSheet(how) {
   if (!SHEET) return;
   const s = SHEET; SHEET = null;
   document.documentElement.style.overflow = '';
-  s.back.classList.add('scrim-out'); s.box.classList.add(s.center ? 'scrim-out' : s.from && !s.box.style.transform ? 'origin-out' : 'sheet-out');   // 끌어내린 시트는 아래로, 필터 시트는 버튼 쪽으로
+  s.back.classList.add('scrim-out'); s.box.classList.add(s.center ? 'scrim-out' : 'sheet-out');
   s.back.style.pointerEvents = s.box.style.pointerEvents = 'none';
   setTimeout(() => { s.back.remove(); s.box.remove(); }, 270);   // 아래로 내려가며 닫힘
   dropLayer(s.layer, how);
@@ -389,9 +390,6 @@ function leaveEl(el, fn) {
 }
 
 /* ───── 1.2.9 모션: 어디서 왔고 어디로 가는지 ───── */
-/** 마지막으로 누른 버튼의 가운데 (필터 시트가 펼쳐지는 자리) */
-let TAP = null;
-document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button'); if (!b) return; const q = b.getBoundingClientRect(); TAP = { x: q.left + q.width / 2, y: q.top + q.height / 2, t: Date.now() }; }, true);
 /** 탭 표시가 앞 자리에서 미끄러져 옴. tabPick(누를 때) → 다시 그린 뒤 tabSlide. 중간에 또 그려도 이어서 움직임 */
 const TABM = {}, TAB_MS = 260;
 function tabPick(key, i) { TABM[key] = { i, t: 0 }; }
@@ -426,32 +424,69 @@ async function morphBtn(b, job) {
   return true;
 }
 
-/* ───── 1.2.10 모션: 눌림 피드백 · 흔들기 · 숫자 굴리기 · 고무줄 ───── */
+/* ───── 1.2.10 모션: 눌림 피드백 · 흔들기 · 숫자 넘어감 · 고무줄 ───── */
 /** 찜·체크: 방금 켠 것만 꾹 눌림. popMark(켤 때) → 그릴 때 popCls */
 const POP = {};
 const popMark = key => { POP[key] = performance.now(); };
 const popCls = (key, cls) => POP[key] && performance.now() - POP[key] < 300 && !calm() ? ' ' + (cls || 'm-press') : '';
-/** 잘못 넣은 칸·결과 없음을 좌우로 가볍게 흔듦 */
+/** 헤더 높이가 바뀔 때 아래 목록이 툭 튀지 않고 밀려 옴. 높이를 매 프레임 바꾸면 카드 전체를 다시 배치해서 버벅이므로 위치(transform)만 움직임.
+    from = 바뀌기 전 높이, below = 헤더 아래 목록 */
+function growEl(el, from, below) {
+  const d = el.offsetHeight - from; if (!from || !el.offsetHeight || Math.abs(d) < 2 || calm()) return;
+  const o = { duration: 240, easing: 'cubic-bezier(0.22,1,0.36,1)' };
+  if (below) { if (below._grow) below._grow.cancel(); below._grow = below.animate([{ transform: `translateY(${-d}px)` }, { transform: 'none' }], o); }
+  if (d > 0) el.animate([{ clipPath: `inset(0 0 ${d}px 0 round 0 0 24px 24px)` }, { clipPath: 'inset(0 0 0 0 round 0 0 24px 24px)' }], o);
+  else el.animate([{ boxShadow: `0 ${-d}px 0 rgb(var(--card))` }, { boxShadow: '0 0 0 rgb(var(--card))' }], o);
+}
+/** 다시 그려서 내용이 짧아져도 보던 자리 그대로 (바보: 필터를 눌렀을 때 화면이 끌려 올라가는 게 불쾌함).
+    그리기 전에 지금 보는 곳까지 화면 길이를 잡아 두고, 위로 올리면 그만큼 풀어 줌 */
+let HOLD = 0;
+/** 다시 그릴 때 아래 칸이 툭 튀지 않고 미끄러지게 (바보: 모션을 주던지 틀에서 바뀌던지).
+    root 안의 [data-fl=이름] 칸을 이름으로 이어서 예전 자리 → 새 자리로 옮김. 새로 생긴 칸은 옅게 나타나고, data-grow 칸은 바닥이 늘고 줄어듦 */
+function flowY(root, run) {
+  if (calm() || !root || !root.offsetHeight) return run();
+  const all = () => [...root.querySelectorAll('[data-fl]')], at = e => { const b = e.getBoundingClientRect(); return { x: b.left, y: b.top + window.scrollY, h: b.height }; };
+  const was = new Map(all().map(e => [e.dataset.fl, at(e)]).filter(x => x[1].h)), ret = run();
+  if (!was.size || !root.offsetHeight) return ret;
+  const els = all(); els.forEach(e => { (e._flow || []).forEach(a => a.cancel()); e._flow = []; });
+  const now = new Map(els.map(e => [e, at(e)])), mv = new Map(), top = window.scrollY - 100, bot = window.scrollY + window.innerHeight + 100, o = { duration: 240, easing: 'cubic-bezier(0.22,1,0.36,1)' };
+  els.forEach(e => {
+    const n = now.get(e), w = was.get(e.dataset.fl), p = e.parentElement.closest('[data-fl]'), pd = (p && mv.get(p)) || { x: 0, y: 0 };
+    const d = w && n.h ? { x: w.x - n.x, y: w.y - n.y } : pd; mv.set(e, d);
+    if (!n.h || ((n.y > bot || n.y + n.h < top) && (!w || w.y > bot || w.y + w.h < top))) return;   // 화면 밖은 그대로
+    if (!w) { if (!p || was.has(p.dataset.fl)) e._flow.push(e.animate([{ opacity: 0 }, {}], o)); return; }
+    const x = d.x - pd.x, y = d.y - pd.y;
+    if (Math.abs(x) > 1 || Math.abs(y) > 1) e._flow.push(e.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }], o));
+    if ('grow' in e.dataset) growEl(e, w.h);
+  });
+  return ret;
+}
+const holdBox = () => $('vList').parentElement;
+function holdY() {
+  const y = Math.min(window.scrollY, document.documentElement.scrollHeight - window.innerHeight); if (y <= 0) return;
+  HOLD = y + window.innerHeight; holdBox().style.minHeight = HOLD + 'px';
+}
+function freeY() { if (HOLD) { HOLD = 0; holdBox().style.minHeight = ''; } }
+window.addEventListener('scroll', () => {
+  if (!HOLD) return; const y = window.scrollY + window.innerHeight;
+  if (window.scrollY <= 0) freeY(); else if (y < HOLD) { HOLD = y; holdBox().style.minHeight = y + 'px'; }
+}, { passive: true });
+/** 굵어져도 폭이 그대로인 칩 글자 (옆 칩이 밀리지 않게) */
+const fixW = t => h('span', 'fix-w', t, { 'data-t': t });
+/** 잘못 넣은 칸을 고개 젓듯 천천히 흔듦 (바보가 고름) */
 function shakeEl(el) {
   if (!el || calm()) return;
-  el.animate([0, -6, 5, -3, 2, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 320, easing: 'ease-out' });
+  el.animate([0, -9, 9, -6, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 520, easing: 'cubic-bezier(0.22,1,0.36,1)' });
 }
-/** 글 속 첫 숫자에서 바뀐 자리만 굴림. 커지면 위로, 작아지면 아래로. past = 이미 지난 시간(ms) */
-const ROLL_MS = 320, NUM = /\d[\d.]*/;
+/** 글 속 첫 숫자가 통째로 살짝 넘어감 (바보가 고름). 커지면 아래에서, 작아지면 위에서. past = 이미 지난 시간(ms) */
+const ROLL_MS = 200, NUM = /\d[\d.]*/;
 function roll(el, was, now, past) {
-  const a = NUM.exec(was || ''), b = NUM.exec(now), id = el._roll = (el._roll || 0) + 1;
+  const a = NUM.exec(was || ''), b = NUM.exec(now);
   if (!a || !b || a[0] === b[0] || calm()) return void (el.textContent = now);
-  const up = parseFloat(b[0]) > parseFloat(a[0]) ? 1 : -1, gap = b[0].length - a[0].length, o = { duration: ROLL_MS, easing: 'cubic-bezier(0.22,1,0.36,1)', fill: 'both' };
-  const cells = [...b[0]].map((c, i) => {
-    const old = a[0][i - gap] || '';   // 오른쪽 끝을 맞춰 비교
-    if (old === c || !/\d/.test(c)) return c;
-    const x = h('span', '', /\d/.test(old) ? old : '', { 'aria-hidden': 'true' }), y = h('span', '', c);
-    [x.animate([{ transform: 'none', opacity: 1 }, { transform: `translateY(${-100 * up}%)`, opacity: 0 }], o),
-      y.animate([{ transform: `translateY(${100 * up}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], o)].forEach(k => { k.currentTime = past || 0; });
-    return h('span', 'roll-c', [x, y]);
-  });
-  el.replaceChildren(now.slice(0, b.index), ...cells, now.slice(b.index + b[0].length));
-  setTimeout(() => { if (el._roll === id) el.textContent = now; }, ROLL_MS - (past || 0) + 40);
+  const n = h('span', 'inline-block', b[0]), y = parseFloat(b[0]) > parseFloat(a[0]) ? 8 : -8;
+  el.replaceChildren(now.slice(0, b.index), n, now.slice(b.index + b[0].length));
+  const k = n.animate([{ transform: `translateY(${y}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: ROLL_MS, easing: 'cubic-bezier(0.22,1,0.36,1)' });
+  if (past) k.currentTime = past;
 }
 /** 화면에 있는 글 바꾸기 */
 function rollSet(el, text) { const was = el._txt == null ? el.textContent : el._txt; el._txt = text; if (was !== text) roll(el, was, text); }

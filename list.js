@@ -127,6 +127,38 @@ function sortRows(rows, sort, mine) {
   const f = mine ? (a, b) => myRate(keyOf(b)) - myRate(keyOf(a)) || by.rec(a, b) : by[sort] || by.rec;
   return rows.slice().sort(f);
 }
+/* 찜·기록·평점을 남겨도 보고 있는 동안은 순서 그대로 (바보). 그 가게가 스크롤로 화면 밖에 나가면 안 보이는 곳에서 새 자리로 옮김.
+   상세를 보고 돌아온 것은 '사라진 것'이 아님. 거르는 조건·정렬·검색어를 바꾸면 바로 새 순서 */
+const ORD = { list: {}, search: {} };   // { sig, keys: 마지막으로 그린 순서, nat: 원래 와야 할 순서, hold: 붙잡은 순서 }
+const hereSig = () => S.here ? JSON.stringify(S.here) : '';
+/** 내가 찜·기록을 바꾸기 직전에 부름 */
+function ordFreeze() { Object.values(ORD).forEach(o => { if (!o.hold && o.keys) o.hold = { sig: o.sig, at: new Map(o.keys.map((k, i) => [k, i])) }; }); }
+function ordHold(name, sig, rows) {
+  const o = ORD[name]; o.sig = sig; o.nat = rows.map(keyOf);
+  const m = o.hold && o.hold.sig === sig ? o.hold.at : null;
+  if (!m || !o.nat.every(k => m.has(k))) { o.hold = null; o.keys = o.nat; return rows; }
+  const out = rows.slice().sort((a, b) => m.get(keyOf(a)) - m.get(keyOf(b))); o.keys = out.map(keyOf); return out;
+}
+/** 스크롤이 멈췄을 때: 지금 보이는 카드들이 새 순서에서도 똑같이 이어지면(= 바뀔 카드도, 갈 자리도 안 보이면) 그때 옮김 */
+function ordSettle() {
+  const o = ORD[S.view], box = S.view === 'list' ? $('lList') : S.view === 'search' ? $('sList') : null;
+  if (!o || !box || !o.hold || SIDE_END || SHEET) return;
+  const see = [...box.querySelectorAll('[data-k]')].filter(e => { const q = e.getBoundingClientRect(); return q.bottom > 0 && q.top < window.innerHeight; });
+  if (!see.length) return;
+  const nat = o.skip ? o.nat.filter(k => !o.skip.has(k)) : o.nat, i = nat.indexOf(see[0].dataset.k);
+  if (i < 0 || !see.every((e, j) => nat[i + j] === e.dataset.k)) return;
+  const k = see[0].dataset.k, y = see[0].getBoundingClientRect().top, need = i + see.length;
+  o.hold = null;
+  if (S.view === 'list') { L.shown = Math.max(L.shown, need); drawList(); } else { SQ.shown = Math.max(SQ.shown, need); drawResults(); }
+  const e = [...box.querySelectorAll('[data-k]')].find(x => x.dataset.k === k), d = e ? e.getBoundingClientRect().top - y : 0;
+  if (Math.abs(d) > 0.5) window.scrollBy(0, d);   // 보던 카드는 보던 자리에
+}
+let ORD_T = 0, ORD_TOUCH = false;
+const ordSoon = () => { clearTimeout(ORD_T); if (ORD.list.hold || ORD.search.hold) ORD_T = setTimeout(() => { if (!ORD_TOUCH) ordSettle(); }, 160); };
+window.addEventListener('scroll', ordSoon, { passive: true });
+document.addEventListener('touchstart', () => { ORD_TOUCH = true; }, { passive: true });
+['touchend', 'touchcancel'].forEach(t => document.addEventListener(t, e => { if (!e.touches.length) { ORD_TOUCH = false; ordSoon(); } }, { passive: true }));
+const keyed = (c, r) => { c.dataset.k = keyOf(r); return c; };
 /** 맛집 탭 목록 (내 주변이면 반경 10km, 5곳 안 되면 20 → 50km → 전체로 넓힘) */
 /** 영업 필터 {mode:'now'|'today'|'date', date, min} — '지금'은 그릴 때마다 지금 시각으로 */
 const toMin = t => { const m = String(t || '').match(/(\d{1,2}):(\d{2})/); return m ? +m[1] * 60 + +m[2] : null; };
@@ -142,7 +174,7 @@ function listRows() {
     if (L.radAuto) for (const nx of [20, 50, 0]) { if (rows.length >= 5) break; if (nx && nx <= rad) continue; rad = nx; rows = within(rad); }
   }
   L.radUsed = rad;
-  return sortRows(rows, L.scope === 'near' && L.sort === 'rec' ? 'near' : L.sort, L.mine);
+  return ordHold('list', JSON.stringify([L.scope, L.region, L.cult, L.tags, L.park, L.mine, L.sort, L.src, L.open && (L.open.mode === 'now' ? 'now' : L.open), L.fam, hereSig()]), sortRows(rows, L.scope === 'near' && L.sort === 'rec' ? 'near' : L.sort, L.mine));
 }
 
 /* ───── 카드 (Stitch v2_4) ───── */
@@ -180,8 +212,8 @@ function card(r) {
   const items = menuItems(r), koMenus = items.map(m => m.ko).filter(Boolean);
   const mt = koMenus.length ? koMenus.slice(0, 3).join(', ') : menuText(r);
   const nats = nativeMenus(r), showNat = nats.length && nats.join(', ') !== mt;
-  const prev = h('div', 'bg-toss-fill rounded-2xl p-3.5 flex flex-col gap-1.5 text-[13px] text-toss-body tabular-nums', vs.map(visitRow)); prev.hidden = true;
-  const expand = e => { e.stopPropagation(); prev.hidden = !prev.hidden; const b = e.currentTarget; b.setAttribute('aria-expanded', String(!prev.hidden)); b.setAttribute('aria-label', `방문 ${vs.length}회 ${prev.hidden ? '펼치기' : '접기'}`); const i = b.lastElementChild; if (i) i.style.transform = prev.hidden ? '' : 'rotate(180deg)'; };
+  const prev = h('div', 'bg-toss-fill rounded-2xl p-3.5 flex flex-col gap-1.5 text-[13px] text-toss-body tabular-nums', vs.map(visitRow), { 'data-fl': 'c:' + k + ':p' }); prev.hidden = true;
+  const expand = e => { e.stopPropagation(); const b = e.currentTarget; flowY($('vList'), () => { prev.hidden = !prev.hidden; }); b.setAttribute('aria-expanded', String(!prev.hidden)); b.setAttribute('aria-label', `방문 ${vs.length}회 ${prev.hidden ? '펼치기' : '접기'}`); const i = b.lastElementChild; if (i) i.style.transform = prev.hidden ? '' : 'rotate(180deg)'; };
   const name = fullName(r);
   const rateRow = isDb(r) || r.구글평점 || r.카카오평점
     ? h('span', 'inline-flex items-center gap-1 font-semibold text-toss-ink min-w-0 truncate', [ic('star-f', 'text-[16px] text-toss-star shrink-0'), h('span', 'truncate', rateLine(r, L.sort === 'rate') || '평점 정보 없음')])
@@ -197,9 +229,9 @@ function card(r) {
           btn('text-[11.5px] font-bold text-toss-navy inline-flex items-center gap-0.5 rounded-lg px-1', [ic('volume_up', 'text-[13px]'), h('span', '', '듣기')], e => { e.stopPropagation(); speak(nats.slice(0, 4).join(L_.lang.sep), L_.voice, e.currentTarget); }, { 'aria-label': '현지어 메뉴 듣기' }),
           btn('text-[11.5px] font-bold text-toss-muted', '복사', e => { e.stopPropagation(); copy(natText); })])]),
       h('p', 'text-[13px] font-medium text-toss-body leading-snug break-keep', natText)]);
-    natBox.hidden = !open();
+    natBox.hidden = !open(); natBox.dataset.fl = 'c:' + k + ':n';
     natBtn = btn('h-8 px-2.5 rounded-xl text-[12px] font-bold inline-flex items-center gap-1 ' + (open() ? 'bg-toss-blue-soft text-toss-bluet' : 'bg-toss-fill text-toss-body'), [ic('translate', 'text-[15px]'), h('span', '', open() ? '현지어 접기' : '현지어 보기')],
-      e => { e.stopPropagation(); L.natFlip.has(k) ? L.natFlip.delete(k) : L.natFlip.add(k); const o = open(); natBox.hidden = !o; e.currentTarget.className = e.currentTarget.className.replace(/bg-toss-\S+ text-toss-\S+/, o ? 'bg-toss-blue-soft text-toss-bluet' : 'bg-toss-fill text-toss-body'); e.currentTarget.lastChild.textContent = o ? '현지어 접기' : '현지어 보기'; },
+      e => { e.stopPropagation(); L.natFlip.has(k) ? L.natFlip.delete(k) : L.natFlip.add(k); const o = open(); flowY($('vList'), () => { natBox.hidden = !o; }); e.currentTarget.className = e.currentTarget.className.replace(/bg-toss-\S+ text-toss-\S+/, o ? 'bg-toss-blue-soft text-toss-bluet' : 'bg-toss-fill text-toss-body'); e.currentTarget.lastChild.textContent = o ? '현지어 접기' : '현지어 보기'; },
       { 'aria-label': name + ' 현지어 메뉴 보기' });
   }
   const c = h('article', 'bg-toss-card rounded-3xl p-5 flex flex-col gap-3.5 cursor-pointer', [
@@ -227,7 +259,9 @@ function card(r) {
       tripBtn(r)
     ])
   ].filter(Boolean));
-  c.dataset.k = k; c.addEventListener('click', () => openDetail(r, c));
+  c.dataset.k = k; c.dataset.fl = 'c:' + k; c.dataset.grow = '';
+  [...c.children].forEach((e, i, a) => { if (e !== prev) e.dataset.fl = `c:${k}:e${a.length - i}`; }); if (natBox) natBox.nextElementSibling.dataset.fl = `c:${k}:nb`;   // 펼치고 접을 때 flowY가 이음
+  c.addEventListener('click', () => openDetail(r));
   return c;
 }
 /** 길찾기: 국내는 기본 지도 앱, 해외는 구글 지도 (현지 길찾기) */
@@ -258,22 +292,202 @@ function quad(icon, label, on, act, fillIcon) {
   return btn('h-14 flex flex-col items-center justify-center gap-1 rounded-2xl border transition-colors ' + (on ? 'bg-toss-act text-toss-act-ink border-toss-act-line' : 'bg-toss-fill text-toss-body border-transparent'),
     [ic(icon, 'text-[20px] ' + (on ? '' : fillIcon ? 'text-toss-navy' : '')), h('span', 'text-[12px] whitespace-nowrap ' + (on ? 'font-bold' : 'font-semibold'), label)], act, { 'aria-pressed': String(on) });
 }
-function topBar(title, icon) {
-  return h('div', 'flex items-center justify-between gap-2', [
-    h('div', 'flex items-center gap-2 min-w-0', [h('span', 'w-8 h-8 rounded-xl bg-toss-blue text-white inline-flex items-center justify-center shrink-0', ic(icon, 'text-[19px]')), h('span', 'text-[18px] font-bold text-toss-ink whitespace-nowrap', title)]),
-    h('div', 'flex items-center gap-1.5 shrink-0', [
-      btn('min-h-9 px-3 rounded-full bg-toss-fill text-toss-ink text-[13px] font-bold inline-flex items-center gap-1 whitespace-nowrap', [ic('map', 'text-[15px] text-toss-bluet'), h('span', '', '기본 지도: ' + MAPS[mapPref()]), ic('expand_more', 'text-[15px] text-toss-muted')], mapSheet),
-      btn('min-h-9 min-w-9 rounded-full bg-toss-fill text-toss-body inline-flex items-center justify-center shrink-0', ic('settings', 'text-[20px]'), settingsSheet, { 'aria-label': '설정' })
-    ])
-  ]);
+/* ───── 맨 위 아이콘 놀이 (바보 아이디어) ───── */
+const TRIP_SCENES = {   // 64x36, 바닥 y=30. 선 그림
+  바다: '<circle cx="50" cy="10" r="4"/><path d="M13 24h18l-3.500 4.500h-11zM22 24V7M22 8l7.500 12.500H22M19.500 12l-5 8.500h5M4 31q3-3 6 0t6 0 6 0 6 0 6 0 6 0 6 0 6 0 6 0"/>',
+  산: '<path d="M3 30l17-20 10 12L41 6l20 24zM15.500 15.500l3 2.500 2.500-2 3 1M35 14.500l3.500 3 3-2.500 3 2.500 3-2.500"/>',
+  에펠탑: '<path d="M32 2.500V7M31 7c-.5 10-4 17.500-9.500 23M33 7c.5 10 4 17.500 9.500 23M29.500 15.500h5M26.500 22.500h11M27 30q5-8 10 0M6 30h52M10 30v-3a3 3 0 0 1 6 0v3M49 30v-3a3 3 0 0 1 6 0v3"/>',
+  경복궁: '<path d="M16 11q6-.5 8-5.500h16q2 5 8 5.500zM24 11v4M40 11v4M7 21.500q7-.5 11-6.500h28q4 6 11 6.500zM15 21.500V30M26 21.500V30M38 21.500V30M49 21.500V30M10 30h44"/>',
+  남산타워: '<path d="M4 30q14-1 21-7t14 0 21 7M31 21v-8M33 21v-8M32 6V2M30.500 9V6h3v3"/><rect x="26.500" y="9" width="11" height="4" rx="1.500"/>',
+  후지산: '<path d="M22 30L41 9.500h7L63 30M37 14l3.500 3 3.500-2.500 3.500 2.500 4-3M2.500 12q11 2.500 22 0M5.500 17.500h16M8.500 13.500V30M18.500 13.500V30M2 30h61"/>',
+  피라미드: '<path d="M4 30L23 8l19 22zM23 8l6 22M36 23l8-9 15 16H42"/><circle cx="54" cy="8" r="3"/>',
+  야자수: '<path d="M10 30q22-7 44 0M31 27q0-8 4-15M35 12q-6-6-13 0M35 12q-7-1-9 7M35 12q5-7 13-1M35 12q7 0 8 7M35 12q-1-6 3-8"/><circle cx="12" cy="10" r="3.500"/>',
+  빅벤: '<path d="M27 30V11h10v19M25.500 11h13M28 11l4-8.500L36 11M27 21.500h10M6 30h52M8 30v-6h19M37 24h19v6M13 27v-1M20 27v-1M43 27v-1M50 27v-1"/><circle cx="32" cy="16.200" r="2.800"/>',
+  첨성대: '<path d="M27 6.500h10M26 9.500h12M28 9.500c0 8-1 13-4.500 20.500M36 9.500c0 8 1 13 4.500 20.500M29.500 15.500h5v4.500h-5zM26.500 24h11M6 30h52M9 30q5-6 11 0M46 30q5-6 11 0"/>',
+  한옥: '<path d="M8 17q8-1.500 12-9h24q4 7.500 12 9zM14 17v13M50 17v13M24 17v13M40 17v13M24 23.500h16M32 17v13M14 24h10M40 24h10M6 30h52M22 12.500h20"/>',
+  도시: '<path d="M8 30V15h10v15M18 30V6h11v24M29 30V18h9v12M38 30V10h12v20M50 30V20h7v10M4 30h56M44 10V5M21.500 11h4M21.500 16h4M21.500 21h4M42 15h4M42 20h4M12 20h2M12 25h2"/>',
+  오사카성: '<path d="M25 9q5-.5 7-5.500 2 5 7 5.500zM27 9v3.500M37 9v3.500M19 17q6-.5 8-4.500h10q2 4 8 4.500zM22 17v3.500M42 17v3.500M14 25q6-.5 8-4.500h20q2 4 8 4.500zM17 25l-3 5M47 25l3 5M8 30h48M28 25v5M36 25v5"/>',
+  눈마을: '<path d="M8 30V20l9-8 9 8v10M5.500 22L17 11.500 28.500 22M14.500 30v-6h5v6M48 30V26M41 26l7-8 7 8zM43 19l5-6 5 6M4 30h56M36 6v4M34 8h4M44.500 4v3M43 5.500h3M30 13v3M28.500 14.500h3M57 9v3M55.500 10.500h3"/>',
+  타이베이: '<path d="M32 2v5M30.500 7h3v3h-3zM28 14l1-4h6l1 4zM27.500 18l1-4h7l1 4zM27 22l1-4h8l1 4zM26.500 26l1-4h9l1 4zM25 30l1.500-4h11l1.500 4M6 30h52M10 30v-8h8v8M46 30V20h8v10"/>',
+  LA야자수: '<path d="M4 30h56M22 30a10 10 0 0 1 20 0M32 16v-2.500M22 20l-2-2M42 20l2-2M13 30q1-10 0-21M13 9q-4-4-8 0M13 9q4-4 8 0M13 9q-5 0-6 5M13 9q5 0 6 5M52 30q-1-8 0-17M52 13q-4-4-8 0M52 13q4-4 8 0M52 13q-5 0-6 5M52 13q5 0 6 5M26 26h12"/>',
+  자유의여신상: '<path d="M23 30v-6h16v6M26 24l2-12h6l2 12M34 12.500l5-8M38 5.500l2.500-2.500 1 3zM28 14l-3 3 3 3M6 30h52M44 30v-9h5v9M49 30V17h6v13"/><circle cx="31" cy="9" r="2.200"/><path d="M28 6.500l-1.500-2M31 5.500V3M34 6.500l1-1.500"/>',
+  금문교: '<path d="M3 24h58M18 30V6h4v24M42 30V6h4v24M18 11h4M18 17h4M42 11h4M42 17h4M22 7q10 26 20 0M18 7Q13 19 3 23M46 7q5 12 15 16M27 16.500V24M32 20v4M37 16.500V24M4 30h56"/>',
+  콜로세움: '<path d="M8 30V13q12-5 26-4v5q12 1 22 5v11zM8 19q24-4 48 5M14 30v-5a2 2 0 0 1 4 0v5M23 30v-5a2 2 0 0 1 4 0v5M32 30v-5a2 2 0 0 1 4 0v5M41 30v-4a2 2 0 0 1 4 0v4M14 16.500v-1M20 15.500v-1.500M26 15v-1.500M4 30h56"/>',
+  오페라하우스: '<path d="M5 30h54M9 26h46v4M12 26q0-9 10-14 3 7 0 14M22 26q0-13 12-19 4 10 0 19M34 26q1-10 10-14 3 7 0 14M44 26q1-6 7-9 2 5 0 9"/>',
+  태국사원: '<path d="M32 2v6M29 14q2-2 3-6 1 4 3 6M27 19l2-5h6l2 5M24 25l3-6h10l3 6M21 30l3-5h16l3 5M12 14v5M10 24l2-5 2 5M8 30l2-6h4l2 6M52 14v5M50 24l2-5 2 5M48 30l2-6h4l2 6M4 30h56"/>',
+  만리장성: '<path d="M3 30q9-9 17-10M3 24q8-7 17-8M20 24V11h12v13M18 11V8h3v1.500h3V8h4v1.500h3V8h3v3zM24 24v-5a2 2 0 0 1 4 0v5M32 16q12 0 17-7l12-3M32 21q14 0 20-7l9-3M20 20q0 6-6 10M32 21q4 5 14 9M3 30h58"/>',
+  마리나베이: '<path d="M8 8q24-4 50 0l-3 3H13zM15 11l-3 19M21 11l1 19M29 11l-2 19M35 11l2 19M43 11l-1 19M49 11l4 19M12 30h10M27 30h10M42 30h11M4 30h56"/>',
+  사그라다: '<path d="M14 30V14l2.500-9L19 14v16M23 30V10l2.500-8L28 10v20M36 30V10l2.500-8L41 10v20M45 30V14l2.500-9L50 14v16M28 17l4-5 4 5M29.500 30v-5a2.500 2.500 0 0 1 5 0v5M16.500 18v3M25.500 14v3M38.500 14v3M47.500 18v3M8 30h48"/><circle cx="32" cy="19.500" r="1.500"/>',
+  타지마할: '<path d="M32 2v3M25 15q-3-6 7-10 10 4 7 10M22 30V15h20v15M28.500 30v-6q0-3 3.500-4.500 3.500 1.500 3.500 4.500v6M14 30V20h8M42 20h8v10M15 20q0-3 3-4 3 1 3 4M43 20q0-3 3-4 3 1 3 4M7 30V9M10 30V9M5.500 9q0-3 3-4 3 1 3 4zM54 30V9M57 30V9M52.500 9q0-3 3-4 3 1 3 4zM3 30h58"/>',
+  열기구: '<path d="M25 21q-9-6-6-13 3-5 10-5t10 5q3 7-6 13zM26 21l1 3M32 21l-1 3M26.500 24h5v3.500h-5zM29 3q-5 8-1 18M29 3q5 8 1 18M48 17q-5-3-3-7 2-3 5-3t5 3q2 4-3 7zM48.500 17v3h3v-3M3 30l6-7 5 5 4-3 6 5M36 30l5-5 5 4 6-6 8 7"/>',
+  풍차: '<path d="M26 30l2.500-15h7L38 30M28.500 15q3.500-5 7 0M32 14L22 4M32 14L42 4M32 14L22 24M32 14l10 10M22 4l-2 2.500 8 8M42 4l2.500 2-8 8M30 30v-4h4v4M4 30h56M10 30v-5M10 25q-2.500-1-2-4 2 1 2 2 0-1 2-2 .5 3-2 4M50 30v-5M50 25q-2.500-1-2-4 2 1 2 2 0-1 2-2 .5 3-2 4"/>',
+  유럽성: '<path d="M14 30V16M20 30V16M13 16h8L17 8zM26 30V11M34 30V11M25 11h10L30 2zM42 30V17M48 30V17M41 17h8l-4-7zM20 21h6M34 21h8M28 30v-4a2 2 0 0 1 4 0v4M30 15v2M17 20v2M45 21v2M4 30h56M52 30q4-5 8 0"/>'
+};
+/** 지역 → 풍경 (위에서부터 처음 맞는 것, 여러 개면 그중 무작위) */
+const SCENE_RULES = [[/로스앤젤레스|로스엔젤레스|로스앤젤러스|^미국 LA/, ['LA야자수']], [/샌프란시스코/, ['금문교']], [/라스베이거스|라스베가스|시카고|시애틀/, ['도시']], [/^미국 (?!하와이|호놀룰루|괌|사이판)|^미국$/, ['자유의여신상']], [/하와이|호놀룰루/, ['야자수']],
+  [/베네치아|이탈리아|바티칸/, ['콜로세움']], [/^호주|^뉴질랜드/, ['오페라하우스']], [/^태국 (?!푸켓|푸껫|코사무이|끄라비)|^태국$|캄보디아|라오스|미얀마/, ['태국사원']], [/상하이|상해|홍콩|마카오|선전|광저우|두바이|아랍에미리트/, ['도시']], [/^중국/, ['만리장성']], [/싱가포르/, ['마리나베이']],
+  [/스페인/, ['사그라다']], [/^인도( |$)/, ['타지마할']], [/튀르키예|터키/, ['열기구']], [/네덜란드/, ['풍차']], [/독일|체코|오스트리아|헝가리|폴란드/, ['유럽성']],
+  [/이집트/, ['피라미드']], [/프랑스/, ['에펠탑']], [/영국/, ['빅벤']], [/대만/, ['타이베이']], [/삿포로|오타루|홋카이도|하코다테|후라노|노보리베츠|아사히카와/, ['눈마을']],
+  [/오키나와|나하|태국|베트남|필리핀|괌|하와이|사이판|인도네시아|말레이시아|싱가포르|몰디브/, ['야자수']], [/일본 (오사카|교토|나라|고베|히메지|나고야|구마모토)/, ['오사카성']], [/일본/, ['후지산']], [/스위스|네팔|캐나다|노르웨이/, ['산']],
+  [/^서울/, ['경복궁', '남산타워']], [/^경주/, ['첨성대']], [/^(전주|안동|공주|부여)/, ['한옥']], [/^(제주|서귀포)/, ['야자수', '바다']],
+  [/^(부산|인천|울산|강릉|속초|동해|삼척|양양|고성|포항|영덕|울진|울릉|여수|순천|목포|완도|진도|통영|거제|남해|사천|창원|태안|보령|서산|당진|군산|부안|강화|옹진)/, ['바다']],
+  [/^(평창|정선|태백|인제|홍천|춘천|영월|횡성|화천|양구|가평|양평|무주|진안|장수|구례|산청|함양|거창|제천|단양|보은|괴산|강원|충북)/, ['산']]];
+/** 담은 장소 하나 → 지역 이름 ('속초', '서울', '일본 도쿄'). 모르면 '' */
+function placeOf(s) {
+  const r = rowOfStop(s); if (r && abroad(r)) return [r.나라, r.시군].filter(Boolean).join(' ');
+  const a = String(s.addr || (r && r.주소) || s.area || '').trim(), sido = sidoOf({ 주소: a }); if (!sido) return '';
+  const g = (a.split(/\s+/)[1] || '').match(/^([가-힣]{2,})[시군]$/);
+  return g ? g[1] : sido;
+}
+const SCENE_NAME = { 바다: '강릉', 산: '평창', 에펠탑: '파리', 경복궁: '서울', 남산타워: '서울', 후지산: '일본', 피라미드: '이집트', 야자수: '제주', 빅벤: '런던', 첨성대: '경주', 한옥: '전주', 도시: '도시', 오사카성: '오사카', 눈마을: '삿포로', 타이베이: '대만', LA야자수: '로스앤젤레스', 자유의여신상: '뉴욕', 금문교: '샌프란시스코', 콜로세움: '로마', 오페라하우스: '시드니', 태국사원: '방콕', 만리장성: '베이징', 마리나베이: '싱가포르', 사그라다: '바르셀로나', 타지마할: '인도', 열기구: '튀르키예', 풍차: '네덜란드', 유럽성: '독일' };
+let SCENE_LAST = '';
+/** 이번에 갈 곳: 고른 일차(전체면 모두)에 담은 지역 중 하나. 담은 게 없으면 아무 데나. 방금 나온 것은 되도록 피함 */
+function nextScene() {
+  const d = draft(), at = [...new Set(d.stops.filter(s => !T.day || dayOf(s) === T.day).map(placeOf).filter(Boolean))];
+  const all = at.length ? at.flatMap(name => ((SCENE_RULES.find(([re]) => re.test(name)) || [0, ['도시']])[1]).map(sc => [sc, name])) : Object.keys(TRIP_SCENES).filter(k => k !== '도시').map(k => [k, SCENE_NAME[k]]);
+  const list = all.length > 1 ? all.filter(x => x.join() !== SCENE_LAST) : all, x = list[Math.floor(Math.random() * list.length)]; SCENE_LAST = x.join(); return x;
+}
+const LOGO = 'sq-btn bg-toss-blue text-white inline-flex items-center justify-center shrink-0';
+/** 누르기·떼기를 이어 줌. down()은 눌림 동작을 틀고, up()은 뗀 뒤 동작. 톡 쳐도 눌림(hold ms)은 끝까지 */
+function pressPlay(box, hold, down, up) {
+  let run = null, t0 = 0; const play = list => { if (run) run.forEach(x => x.cancel()); run = list; };
+  box.style.touchAction = 'manipulation';
+  box.addEventListener('pointerdown', () => { if (calm()) return; t0 = performance.now(); play([]); play(down()); run.held = true; });
+  const end = () => { if (!run || !run.held) return; const b = run; b.held = false; setTimeout(() => { if (run === b) { play([]); play(up()); } }, Math.max(0, hold - (performance.now() - t0))); };
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(e => box.addEventListener(e, end));
+}
+/** 맛집 발자국: 네모는 그대로, 발자국만 쑥 눌렸다 말랑하게 */
+function pawLogo(title) {
+  const m = ic('pets-f', 'text-[23px]'), box = h('span', LOGO, m, { role: 'img', 'aria-label': title }); box.style.overflow = 'hidden';
+  pressPlay(box, 110, () => [m.animate([{ transform: 'none' }, { transform: 'scale(0.74, 0.62)' }], { duration: 110, easing: 'ease-out', fill: 'forwards' })],
+    () => [m.animate(['scale(0.74, 0.62)', 'scale(1.06, 1.2)', 'scale(1.1, 0.9)', 'scale(0.95, 1.06)', 'scale(1.02, 0.98)', 'none'].map(transform => ({ transform, easing: 'ease-in-out' })), 620)]);
+  let n = 0, last = 0;   // 7번 연타하면 왕발자국 (바보)
+  box.addEventListener('pointerup', () => { const now = performance.now(); n = now - last < 600 ? n + 1 : 1; last = now; if (n >= 7 && !calm()) { n = 0; bigPaw(box); } });
+  return box;
+}
+/** 왕발자국 말랑이 (바보): 발가락 넷과 발바닥이 따로 눌리고, 끌면 늘어났다가 놓으면 출렁. 파란 네모도 젤리인데 발가락보다 조금 단단함. 바깥을 누르거나 뒤로 가면 작아져 제자리로 */
+const PAW_BITS = [[170, -575], [355, -745], [605, -745], [790, -575], [480, -235]];
+function bigPaw(from) {
+  if (document.querySelector('.big-paw')) return;
+  const stage = h('div', 'big-paw-box text-white'), back = h('div', 'big-paw', stage, { role: 'dialog', 'aria-modal': 'true', 'aria-label': '왕발자국. 바깥을 누르면 닫혀요' });
+  stage.innerHTML = '<svg viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true"><path class="big-paw-body"/>' + PAW_BITS.slice(0, 4).map(([x, y]) => `<circle cx="${x}" cy="${y}" r="92"/>`).join('') + '<path d="M266-75q-42 0-69-31.53-27-31.52-27-74.47 0-42 25.5-74.5T250-318q22-22 41-46.5t36-50.5q29-44 65-82t88-38q52 0 88.5 38t65.5 83q17 26 35.5 50t40.5 46q29 30 54.5 62.5T790-181q0 42.95-27 74.47Q736-75 694-75q-54 0-107-9t-107-9q-54 0-107 9t-107 9Z"/></svg>';
+  const svg = stage.firstChild, skin = svg.firstChild, bits = [...svg.children].slice(1).map((el, i) => ({ el, c: PAW_BITS[i], v: [0, 0, 1, 1], s: [0, 0, 0, 0], to: [0, 0, 1, 1] }));   // v = 밀린 거리 x·y, 크기 x·y
+  const rim = Array.from({ length: 36 }, (_, i) => { const a = i / 36 * 2 * Math.PI, f = n => Math.sign(n) * Math.pow(Math.abs(n), 0.52) * 667; return { c: [480 + f(Math.cos(a)), -480 + f(Math.sin(a))], v: [0, 0], s: [0, 0], to: [0, 0] }; });   // 파란 네모의 테두리 점들
+  const touch = new Map(); let raf = 0, t0 = 0, open = true, at = performance.now();
+  const near2 = (c, p) => Math.exp(-((c[0] - p.x) ** 2 + (c[1] - p.y) ** 2) / 200000);   // 손가락에 가까울수록 1
+  const goal = () => { rim.forEach(b => {
+    b.to = [0, 0]; const ux = (480 - b.c[0]) / 667, uy = (-480 - b.c[1]) / 667;
+    touch.forEach(p => { const g = near2(b.c, p), k = p.i < 0 ? 1 : 0.45, pull = (0.1 + 0.9 * g) * k, dent = (64 * g - 12 * (1 - g)) * k;   // 누른 쪽은 들어가고 나머지는 살짝 부풂
+      b.to[0] += rubber(p.dx, 210) * pull + ux * dent; b.to[1] += rubber(p.dy, 210) * pull + uy * dent; }); });
+  bits.forEach((b, i) => {
+    b.to = [0, 0, 1, 1];
+    touch.forEach(p => {
+      if (p.i < 0) { const g = 0.12 + 0.6 * near2(b.c, p); b.to[0] += rubber(p.dx, 210) * g; b.to[1] += rubber(p.dy, 210) * g; b.to[2] *= 1 - 0.05 * g; b.to[3] *= 1 - 0.08 * g; return; }   // 네모를 잡으면 발가락도 딸려 옴
+      const me = i === p.i, d = Math.hypot(b.c[0] - bits[p.i].c[0], b.c[1] - bits[p.i].c[1]) || 1, near = me ? 1 : 0.28;
+      b.to[0] += rubber(p.dx, 230) * near + (me ? 0 : (b.c[0] - bits[p.i].c[0]) / d * 16); b.to[1] += rubber(p.dy, 230) * near + (me ? 0 : (b.c[1] - bits[p.i].c[1]) / d * 16);   // 옆 젤리는 살짝 밀려남
+      b.to[2] *= me ? 0.84 : 1.02; b.to[3] *= me ? 0.7 : 0.98; }); }); };
+  const drawSkin = () => { const P = rim.map(b => [b.c[0] + b.v[0], b.c[1] + b.v[1]]), n = P.length, at = i => P[(i + n) % n], f = x => x.toFixed(1);
+    skin.setAttribute('d', 'M' + P[0].map(f).join(' ') + P.map((p, i) => { const a = at(i - 1), b = at(i + 1), c = at(i + 2); return `C${f(p[0] + (b[0] - a[0]) / 6)} ${f(p[1] + (b[1] - a[1]) / 6)} ${f(b[0] - (c[0] - p[0]) / 6)} ${f(b[1] - (c[1] - p[1]) / 6)} ${f(b[0])} ${f(b[1])}`; }).join('') + 'Z'); };
+  const draw = b => { const [x, y, sx, sy] = b.v, far = Math.hypot(x, y), st = 1 + far / 520, a = Math.atan2(y, x) * 180 / Math.PI, [cx, cy] = b.c;
+    b.el.setAttribute('transform', `translate(${cx + x} ${cy + y}) rotate(${a}) scale(${st} ${1 / Math.sqrt(st)}) rotate(${-a}) scale(${sx} ${sy}) translate(${-cx} ${-cy})`); };
+  const step = t => { const dt = Math.min(0.032, (t - t0) / 1000 || 0.016); t0 = t; let live = touch.size > 0;
+    const move = (b, K, C) => { for (let j = 0; j < b.v.length; j++) { b.s[j] += ((b.to[j] - b.v[j]) * K - b.s[j] * C) * dt / 2; b.v[j] += b.s[j] * dt / 2; if (Math.abs(b.s[j]) > (j < 2 ? 1 : 0.004) || Math.abs(b.to[j] - b.v[j]) > (j < 2 ? 0.5 : 0.002)) live = true; } };
+    for (let k = 0; k < 2; k++) { bits.forEach(b => move(b, 432, 11.4)); rim.forEach(b => move(b, 460, 15)); }   // 네모가 더 단단함: 빨리 돌아오고 덜 출렁
+    bits.forEach(draw); drawSkin(); raf = live && back.isConnected ? requestAnimationFrame(step) : 0; };
+  const wake = () => { goal(); if (!raf) { t0 = performance.now(); raf = requestAnimationFrame(step); } };
+  const spot = e => { const r = svg.getBoundingClientRect(), k = 960 / r.width; return [(e.clientX - r.left) * k, (e.clientY - r.top) * k - 960]; };
+  stage.addEventListener('pointerdown', e => { const [x, y] = spot(e); let i = 0, best = 1e9; PAW_BITS.forEach(([cx, cy], n) => { const d = Math.hypot(x - cx, y - cy) - (n === 4 ? 190 : 92); if (d < best) { best = d; i = n; } });
+    if (best > 40) i = -1; try { stage.setPointerCapture(e.pointerId); } catch (x) { } touch.set(e.pointerId, { i, x, y, dx: 0, dy: 0 }); wake(); });
+  stage.addEventListener('pointermove', e => { const p = touch.get(e.pointerId); if (!p) return; const [x, y] = spot(e); p.dx = x - p.x; p.dy = y - p.y; wake(); });
+  ['pointerup', 'pointercancel'].forEach(k => stage.addEventListener(k, e => { if (touch.delete(e.pointerId)) wake(); }));
+  const small = () => { const a = from.isConnected ? from.getBoundingClientRect() : null, b = stage.getBoundingClientRect(); return a && a.width ? `translate(${a.left + a.width / 2 - b.left - b.width / 2}px, ${a.top + a.height / 2 - b.top - b.height / 2}px) scale(${a.width / b.width})` : 'scale(0.1)'; };
+  const layer = { close: how => { if (!open) return; open = false; touch.clear(); back.style.pointerEvents = 'none'; document.documentElement.style.overflow = ''; removeEventListener('keydown', esc);
+    stage.animate([{ transform: 'none' }, { transform: small() }], { duration: 260, easing: 'cubic-bezier(0.5,0,0.7,0.4)', fill: 'forwards' }); back.classList.add('bye'); setTimeout(() => back.remove(), 270); dropLayer(layer, how); } };
+  const esc = e => { if (e.key === 'Escape') { e.preventDefault(); layer.close(); } };
+  back.addEventListener('click', e => { if (e.target === back && performance.now() - at > 700) layer.close(); });   // 연타하던 손가락에 바로 닫히지 않게
+  addEventListener('keydown', esc); document.body.append(back); pushLayer(layer); document.documentElement.style.overflow = 'hidden';
+  stage.animate([{ transform: small() }, { transform: 'none' }], { duration: 520, easing: 'cubic-bezier(0.34,1.45,0.64,1)' });
+  bits.forEach((b, i) => { b.s[2] = -3.5; b.s[3] = 5 + i * 0.4; }); drawSkin(); setTimeout(wake, 260);   // 다 커지면서 한 번 출렁
+}
+/** 캐리어가 길의 p(0~1)만큼 갔을 때가 전체 시간의 어디쯤인지 */
+function rollAt(p) { let a = 0, b = 1; for (let i = 0; i < 20; i++) { const m = (a + b) / 2; m * m * (3 - 2 * m) < p ? a = m : b = m; } return a; }
+/** 띠에 보일 [풍경, 지역 이름] (바보). 여행 중이면 지금 갈 곳, 시작 전이면 고른 일차의 첫 장소. 다시 그려도 같은 그림.
+    여행 중인데 지역을 모르면 지어내지 않고 이름을 비움, 시작 전에 담은 곳이 없으면 아무 데나 */
+function goPlace(d) {
+  const s = d.go ? d.stops.find(x => !d.go.done[x.uid]) || d.stops[d.stops.length - 1] : d.stops.find(x => (!T.day || dayOf(x) === T.day) && placeOf(x)), name = (s && placeOf(s)) || '', key = (d.go ? 'go ' : '') + name;
+  if (!T.scene || T.sceneKey !== key) { T.sceneKey = key; const l = (SCENE_RULES.find(([re]) => name && re.test(name)) || [0, ['도시']])[1]; T.scene = !name && !d.go ? nextScene() : [l[Math.floor(Math.random() * l.length)], name]; }
+  const r = s && rowOfStop(s); T.nation = !name ? '' : r && abroad(r) ? r.나라 : '대한민국';
+  return T.scene;
+}
+/** 풍경 + 지역 이름 + 도착해 서 있는 캐리어. 가만히 있을 때의 모습이 곧 도착한 모습 */
+function roadStrip(cls, [sc, name]) {
+  const front = ic('luggage'), side = h('span', 'bag-side', ic('luggage-side')), bag = h('span', 'road-bag', [front, side]), scene = h('span', 'road-scene'), el = h('span', 'road bg-toss-blue text-white ' + cls, null, { 'aria-hidden': 'true' });
+  const words = h('span', 'road-name'), show = ([sc, full]) => {
+    const name = full.split(' ').slice(full.includes(' ') ? 1 : 0).join(' ');   // 나라는 띠 위쪽에 있으니 지역만 (바보)
+    scene.innerHTML = `<svg viewBox="0 0 64 36" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${TRIP_SCENES[sc]}</svg>`;
+    const put = t => words.replaceChildren(...[...t].map(c => h('span', '', c === ' ' ? '\u00a0' : c))), len = () => words.lastChild ? words.lastChild.offsetLeft + words.lastChild.offsetWidth - words.firstChild.offsetLeft : 0, over = () => len() > words.clientWidth;
+    const fit = () => { if (over()) el.classList.add('long'); if (over() && name.includes(' ')) put(name.split(' ').pop()); if (over()) words.style.fontSize = Math.max(10, Math.floor(parseFloat(getComputedStyle(words).fontSize) * words.clientWidth / len())) + 'px'; };   // 긴 이름: 풍경을 조금 줄이고 → 마지막 말만 → 글자를 줄임
+    el.classList.remove('long');
+    words.style.fontSize = ''; put(name); words.isConnected ? fit() : Promise.resolve().then(fit); };
+  show([sc, name]);
+  el.append(scene, words, bag);
+  return Object.assign(el, { p: { front, side, bag, scene, words, show } });
+}
+/** 캐리어가 왼쪽에서 굴러와 도착. again = 이미 서 있던 캐리어가 오른쪽으로 나갔다가 다시 옴 */
+function rollIn(el, again) {
+  const { front, side, bag, scene, words } = el.p, D = again ? 380 : 0, ms = D + 1650, at = t => t / ms, X = bag.offsetLeft, off = el.clientWidth - X + 8, LEAN = 'rotate(32deg)', flat = 'scaleX(0)', z = 'translateY(8px)';
+  const pre = again ? [{ transform: 'none', easing: 'ease-in' }, { transform: `translateX(${off}px)`, offset: at(D) }] : [];
+  return [bag.animate([...pre, { transform: `translateX(${-X - 44}px)`, offset: at(D), easing: 'cubic-bezier(0.36,0,0.64,1)' }, { transform: 'none', offset: at(D + 1150) }, { transform: 'none' }], ms),
+    scene.animate([...(again ? [{ transform: 'none', opacity: 1 }, { transform: 'none', opacity: 0, offset: at(220) }] : []), { transform: 'translateX(124px)', opacity: again ? 0 : 1, offset: at(D) }, { transform: 'translateX(124px)', opacity: 1, offset: at(D + 60), easing: 'cubic-bezier(0.3,0.1,0.25,1)' }, { transform: 'none', opacity: 1, offset: at(D + 1050) }, { transform: 'none', opacity: 1 }], ms),
+    side.animate([{ transform: LEAN, opacity: 1 }, { transform: LEAN, opacity: 1, offset: at(D + 1080), easing: 'ease-in' }, { transform: 'rotate(-4deg)', opacity: 1, offset: at(D + 1220) }, { transform: 'none', opacity: 1, offset: at(D + 1290) }, { transform: flat, opacity: 1, offset: at(D + 1380) }, { transform: flat, opacity: 1 }], ms),
+    front.animate([{ transform: flat }, { transform: flat, offset: at(D + 1330), easing: 'cubic-bezier(0.34,1.5,0.64,1)' }, { transform: 'none', offset: at(D + 1560) }, { transform: 'none' }], ms),
+    ...[...words.children].map(c => { const t = D + 1150 * rollAt(Math.min(0.99, (words.offsetLeft + c.offsetLeft + c.offsetWidth + 44) / (X + 44)));
+      return c.animate([...(again ? [{ transform: 'none', opacity: 1 }, { transform: 'none', opacity: 0, offset: at(220) }] : []), { transform: z, opacity: 0, offset: at(again ? 221 : 0) }, { transform: z, opacity: 0, offset: at(t), easing: 'cubic-bezier(0.34,1.5,0.64,1)' }, { transform: 'none', opacity: 1, offset: at(t + 200) }, { transform: 'none', opacity: 1 }], ms); })];
+}
+/** 시작 전: 왼쪽에 서 있던 캐리어가 여행지까지 다녀옴 */
+function rollTrip(el) {
+  const { front, side, bag, scene, words } = el.p, ms = 3000, at = t => t / ms, X = scene.offsetLeft - bag.offsetWidth - 8 - bag.offsetLeft, LEAN = 'rotate(32deg)', flat = 'scaleX(0)', z = 'translateY(8px)', go = `translateX(${X}px)`, dim = getComputedStyle(scene).opacity;
+  return [bag.animate([{ transform: 'none', easing: 'cubic-bezier(0.36,0,0.64,1)' }, { transform: go, offset: at(1100) }, { transform: go, offset: at(2500), easing: 'cubic-bezier(0.22,1,0.36,1)' }, { transform: 'none' }], ms),
+    scene.animate([{ opacity: dim }, { opacity: 1, offset: at(900) }, { opacity: 1, offset: at(2500) }, { opacity: dim }], ms),
+    side.animate([{ transform: LEAN, opacity: 1 }, { transform: LEAN, opacity: 1, offset: at(1030), easing: 'ease-in' }, { transform: 'rotate(-4deg)', opacity: 1, offset: at(1170) }, { transform: 'none', opacity: 1, offset: at(1240) }, { transform: flat, opacity: 1, offset: at(1330) }, { transform: flat, opacity: 1 }], ms),
+    front.animate([{ transform: flat }, { transform: flat, offset: at(1280), easing: 'cubic-bezier(0.34,1.5,0.64,1)' }, { transform: 'none', offset: at(1510) }, { transform: 'none' }], ms),
+    ...[...words.children].map(c => { const t = 1100 * rollAt(Math.min(0.99, (words.offsetLeft + c.offsetLeft + c.offsetWidth - bag.offsetLeft) / X));
+      return c.animate([{ transform: z, opacity: 0 }, { transform: z, opacity: 0, offset: at(t), easing: 'cubic-bezier(0.34,1.5,0.64,1)' }, { transform: 'none', opacity: 1, offset: at(t + 200) }, { transform: 'none', opacity: 1, offset: at(2430) }, { transform: 'none', opacity: 0, offset: at(2560) }, { transform: 'none', opacity: 0 }], ms); })];
+}
+/** 여행 화면 맨 위 (바보): 아이콘 줄과 여행 이름 줄을 하나로. 왼쪽 띠 = 여행 이름(누르면 내 여행 목록) + 캐리어·풍경, 오른쪽 = 지도·설정·새 여행 */
+function tripTop(d) {
+  const pl = goPlace(d), el = roadStrip('road-top' + (d.go ? '' : ' wait'), pl), { front, side, scene, bag, words, show } = el.p;
+  pressPlay(el, 230, () => { const o = { duration: 230, easing: 'ease-out', fill: 'forwards' }; return [
+    front.animate([{ transform: 'none' }, { transform: 'scaleX(0)', offset: 0.35 }, { transform: 'scaleX(0)' }], o),
+    side.animate([{ transform: 'scaleX(0)', opacity: 1 }, { transform: 'scaleX(0)', opacity: 1, offset: 0.15 }, { transform: 'none', opacity: 1, offset: 0.55 }, { transform: 'rotate(32deg)', opacity: 1 }], o)]; },
+  () => { if (d.go) return rollIn(el, true); show(T.scene = nextScene()); return rollTrip(el); });
+  if (d.go && departing()) [scene, bag, words].forEach(x => x.animate([{ opacity: 0 }, { opacity: 1 }], 300));
+  const title = T.nation || d.name || '새 여행';   // 위 = 나라, 아래 = 지역 (바보). 나라를 모르면 여행 이름
+  const name = btn('trip-name text-white' + (d.go ? ' on' : ''), [h('h1', 'text-[22px] font-bold truncate', title), ic('expand_more', 'text-[20px] shrink-0')], tripsSheet, { 'aria-label': title + ' · ' + (d.name || '새 여행') + ' · 내 여행 목록' });
+  return h('div', 'trip-top', [h('div', 'trip-band', [el, name, d.go ? h('span', 'trip-on', [h('span', 'w-1.5 h-1.5 rounded-full bg-white animate-pulse'), h('span', '', '여행 중')]) : null].filter(Boolean)),
+    h('div', 'trip-acts', [mapBtn(), setBtn(), btn('sq-btn bg-toss-blue-soft text-toss-bluet text-[12px] font-bold gap-1 whitespace-nowrap', [ic('add', 'text-[16px]'), h('span', '', '새 여행')], () => newTripSheet())])]);
+}
+const mapBtn = () => btn('sq-btn bg-toss-fill text-toss-body', ic('map', 'text-[20px]'), mapSheet, { 'aria-label': '기본 지도 바꾸기 (지금 ' + MAPS[mapPref()] + ')' });   // 아이콘만 (바보)
+const setBtn = () => btn('sq-btn bg-toss-fill text-toss-body', ic('settings', 'text-[20px]'), settingsSheet, { 'aria-label': '설정' });
+/** [여행 시작하기]를 방금 누름 */
+const departing = () => Date.now() - (T.depart || 0) < 600 && !calm();
+/** 여행 중 카드의 첫 가게 자리에 캐리어가 먼저 도착하고, 그다음 가게가 보임. 누르면 바로 넘어감 */
+function departStrip(d) {
+  const el = roadStrip('road-card', goPlace(d)), bye = () => { if (el._bye) return; el._bye = true; el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' }); setTimeout(() => el.remove(), 220); };
+  T.depart = 0; el.animate([{ opacity: 0 }, { opacity: 1 }], 200); el.addEventListener('click', bye); Promise.resolve().then(() => { if (el.isConnected) rollIn(el); }); setTimeout(bye, 2150);
+  return el;
+}
+function topBar(title) {   // 맛집 화면 맨 위. 글자 없이 발자국만 (바보)
+  return h('div', 'flex items-center justify-between gap-2', [pawLogo(title), h('div', 'flex items-center gap-1.5 shrink-0', [mapBtn(), setBtn()])]);
 }
 function drawHead(n) {
+  const cr = $('lCult'), cx = cr ? cr.scrollLeft : 0;   // 음식 칩 줄은 밀어 둔 자리 그대로
   const near = L.scope === 'near' && S.here;
   const chips = activeChips();
   const title = !S.data.db ? '맛집 불러오는 중' : near ? `내 주변 맛집 ${n}곳` : L.region && chips.length === 1 ? `${regionName(L.region)} 맛집 ${n}곳` : chips.length ? `조건에 맞는 맛집 ${n}곳` : `전체 맛집 ${n}곳`;
   const total = pool().length;
   const head = h('header', 'bg-toss-card px-5 pt-5 pb-4 rounded-b-3xl flex flex-col gap-3.5', [
-    topBar('맛집', 'pets-f'),
+    topBar('맛집'),
     h('div', 'flex items-baseline justify-between gap-2', [rollKeep(h('h1', 'text-[23px] leading-snug font-bold text-toss-ink break-keep tabular-nums'), 'list', title),
       btn('text-[12px] font-bold text-toss-bluet shrink-0 inline-flex items-center gap-1 whitespace-nowrap', [ic('translate', 'text-[15px]'), h('span', '', L.nat ? '현지어 닫기' : '현지어')], () => { L.nat = !L.nat; L.natFlip = new Set(); drawList(); }, { 'aria-pressed': String(!!L.nat), 'aria-label': '해외 가게 현지어 메뉴 모두 ' + (L.nat ? '닫기' : '펼치기') })]),
     h('label', 'flex items-center gap-2.5 bg-toss-fill rounded-2xl px-4 min-h-12 cursor-text', [ic('search', 'text-[20px] text-toss-muted'),
@@ -285,16 +499,19 @@ function drawHead(n) {
       quad('sort', SORT_SHORT[L.sort] + ' ▾', L.sort !== 'rec' || !!L.open || L.fam, sortSheet),
       quad('local_parking', L.park === 'near' ? '공영 포함' : '주차', !!L.park, () => { L.park = !L.park ? true : L.park === true ? 'near' : false; L.shown = PAGE; drawList(); })   // 누를 때마다: 가게 주차 → 인근 공영 포함 → 끔
     ]),
-    h('div', 'relative', [h('div', 'flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5 pr-8', CULTS.map(([v, t, i]) => {
+    h('div', 'relative', [tabSlide(h('div', 'tabs chip-row-h flex items-center gap-1.5 overflow-x-auto no-scrollbar', CULTS.map(([v, t, i]) => {
       const on = L.cult === v;
-      return btn('shrink-0 h-9 px-3 rounded-full text-[12px] inline-flex items-center gap-1 ' + (on ? 'bg-toss-sel text-toss-sel-ink font-bold' : 'bg-toss-fill text-toss-ink font-semibold'), [ic(i, 'text-[15px]'), h('span', '', t)], () => { L.cult = v; L.shown = PAGE; drawList(); }, { 'aria-pressed': String(on) });
-    })), h('div', 'pointer-events-none absolute right-0 top-0 bottom-0 w-10 bg-gradient-to-l from-toss-card via-toss-card/85 to-transparent flex items-center justify-end pr-0.5', ic('chevron_right', 'text-[18px] text-toss-muted'), { 'aria-hidden': 'true' })]),
+      return btn('shrink-0 h-9 px-3 rounded-full text-[12px] inline-flex items-center gap-1 ' + (on ? 'tab-up relative text-toss-sel-ink font-bold' : 'bg-toss-fill text-toss-ink font-semibold'), [on ? tabTh('bg-toss-sel rounded-full') : null, ic(i, 'text-[15px]'), fixW(t)], () => { if (!on) tabPick('cult', CULTS.findIndex(c => c[0] === L.cult)); L.cult = v; L.shown = PAGE; drawList(); }, { 'aria-pressed': String(on) });
+    }), { id: 'lCult', 'data-v': L.cult }), 'cult', CULTS.findIndex(c => c[0] === L.cult)), h('div', 'pointer-events-none absolute right-0 top-0 bottom-0 w-10 bg-gradient-to-l from-toss-card via-toss-card/85 to-transparent flex items-center justify-end pr-0.5', ic('chevron_right', 'text-[18px] text-toss-muted'), { 'aria-hidden': 'true' })]),
     chips.length ? h('div', 'flex items-center justify-between gap-2 pt-2 border-t border-toss-line', [
       h('div', 'flex items-center gap-1.5 overflow-x-auto no-scrollbar', [h('span', 'text-[11px] font-bold text-toss-muted shrink-0 mr-0.5', '적용됨')].concat(chips)),
       btn('shrink-0 text-[12px] font-semibold text-toss-muted whitespace-nowrap', '초기화', resetFilters)
     ]) : null
   ]);
-  $('lHead').replaceWith(Object.assign(head, { id: 'lHead' }));
+  const h0 = $('lHead').offsetHeight;
+  $('lHead').replaceWith(Object.assign(head, { id: 'lHead' })); growEl(head, h0, $('lList'));   // '적용됨' 줄이 생기고 없어질 때
+  const w = $('lCult'), b = cx && w.querySelector('[aria-pressed=true]'); if (cx) w.scrollLeft = cx;
+  if (b) { const l = b.offsetLeft - w.offsetLeft, e = l + b.offsetWidth - w.clientWidth; if (w.scrollLeft > l) w.scrollLeft = l; else if (w.scrollLeft < e) w.scrollLeft = e; }   // 고른 칩이 가려져 있으면 보이게만
 }
 function resetFilters() { Object.assign(L, { region: '', cult: '', tags: [], park: false, mine: false, sort: 'rec', src: 'all', shown: PAGE, open: null, unkOpen: false, fam: false }); drawList(); }
 
@@ -329,10 +546,11 @@ function moreBox(total, shown, page, more) {
 }
 function drawList() {
   if (S.view !== 'list') return;
-  const box = $('lList');
+  holdY(); const box = $('lList');
   if (!S.data.db) { LSIG = ''; drawHead(0); box.replaceChildren(S.err ? stateBox('err', S.err) : stateBox('load')); return; }
   let rows = listRows(), unk = [];
   if (L.open) { unk = rows.filter(r => openState(r, L.open.date, L.open.min) === 'unk'); if (unk.length) rows = rows.filter(r => !unk.includes(r)); }   // 영업시간 모르는 곳은 맨 아래 접힘 묶음
+  ORD.list.skip = unk.length ? new Set(unk.map(keyOf)) : null;
   drawHead(rows.length);   // 헤더 숫자 = 영업 확인된 곳만 (정보 없는 곳은 아래 묶음에 따로)
   const hint = L.tripHint && !L.open ? h('div', 'bg-toss-blue-soft rounded-2xl px-4 py-3 flex items-center justify-between gap-2.5', [   // 여행에서 넘어왔을 때 (Stitch v3)
     h('p', 'text-[13px] font-semibold text-toss-ink break-keep leading-snug', `${+L.tripHint.date.slice(5, 7)}/${+L.tripHint.date.slice(8)}(${DAYS[new Date(L.tripHint.date + 'T12:00:00+09:00').getDay()]}) ${clock(L.tripHint.min)} 기준으로 영업 중인 곳만 볼까요?`),
@@ -340,7 +558,7 @@ function drawList() {
     btn('shrink-0 h-8 px-3 rounded-xl bg-toss-blue text-white text-[12px] font-bold whitespace-nowrap', '보기', () => { const x = L.tripHint; L.open = { mode: x.date === today() ? 'today' : 'date', date: x.date, min: x.min }; L.tripHint = null; L.shown = PAGE; drawList(); })])]) : null;
   const note0 = L.locErr || L.locBusy ? locNotice() : S.src.db ? h('p', 'px-1 text-[12px] font-semibold text-toss-muted', S.src.db) : null;
   const note = hint || note0;
-  if (note) note.dataset.note = '1';
+  if (note) { note.dataset.note = '1'; note.dataset.fl = 'note'; }
   const sig = [JSON.stringify(L, (k, v) => v instanceof Set ? [...v] : v), rows.length, unk.length, FX.got || 0, hint ? 1 : 0,
     rows.slice(0, L.shown).map(r => { const k = keyOf(r); return k + ':' + visitsOf(k).length + ':' + myRate(k) + ':' + (markOf(k) ? 1 : 0) + ':' + (tripHas(r) ? 1 : 0); }).join(',')].join('|');
   const fsig = JSON.stringify([L.scope, L.region, L.cult, L.tags, L.park, L.mine, L.sort, L.src, L.open, L.fam]), stag = FSIG && FSIG !== fsig && !calm();   // 거르는 조건을 바꿨을 때만 차례로 등장
@@ -357,8 +575,8 @@ function drawList() {
   if (!rows.length) LSIG = '';
   if (!rows.length && L.open) return box.replaceChildren(...[note, stateBox('closed'), unkBox].filter(Boolean));
   if (!rows.length) return box.replaceChildren(...[note, stateBox('empty', L.mine && !pool().some(r => myRate(keyOf(r))) ? '아직 내 평점을 매긴 가게가 없어요. 가게 상세의 방문 기록에서 발자국으로 평점을 남겨 보세요.' : L.scope === 'near' ? '내 주변에 맞는 곳이 없어요. 전체 지역으로 바꿔 보세요.' : L.region ? `${regionName(L.region)}에 맞는 곳이 없어요. 다른 지역이나 조건으로 바꿔 보세요.` : '')].filter(Boolean));
-  const list = rows.slice(0, L.shown).map(card);
-  if (stag) list.slice(0, 8).forEach((e, i) => { e.classList.add('m-stag'); e.style.animationDelay = i * 30 + 'ms'; });
+  const list = rows.slice(0, L.shown).map(r => keyed(card(r), r));
+  if (stag) list.slice(0, 8).forEach((e, i) => { e.classList.add('m-stag'); e.style.animationDelay = i * 70 + 'ms'; });
   // 우리DB 다음에 유튜브 가게가 시작하는 곳에 구분 줄
   const more = moreBox(rows.length, L.shown, PAGE, () => { L.shown += PAGE; drawList(); }); if (more) list.push(more);
   box.replaceChildren(...[note].concat(list, unkBox).filter(Boolean));
@@ -383,7 +601,7 @@ const regionName = k => k ? k.split(':').pop() : '';
 function regionSheet() {
   const base = pool().filter(r => passes(r, Object.assign({}, L, { region: '' }))), cnt = {};
   base.forEach(r => regionKeys(r).forEach(k => { cnt[k] = (cnt[k] || 0) + 1; }));
-  const pick = k => { L.region = k; L.scope = 'all'; L.locErr = ''; L.shown = PAGE; closeSheet(); drawList(); window.scrollTo(0, 0); };
+  const pick = k => { L.region = k; L.scope = 'all'; L.locErr = ''; L.shown = PAGE; closeSheet(); drawList(); };
   const chip = (k, t, n) => { const on = L.region === k;
     return btn('min-h-11 px-2 rounded-2xl text-[13px] inline-flex items-center justify-center gap-1 tabular-nums ' + (on ? 'bg-toss-act text-toss-act-ink border border-toss-act-line font-bold' : 'bg-toss-fill text-toss-ink font-semibold'), [h('span', 'truncate', t), h('span', 'text-[11px] font-medium opacity-70', String(n))], () => pick(k), { 'aria-pressed': String(on) }); };
   const kr = Object.keys(SIDO).filter(x => cnt['K:' + x]).map(x => chip('K:' + x, x, cnt['K:' + x]));
@@ -393,7 +611,7 @@ function regionSheet() {
   const sec = (t, kids) => kids.length ? h('div', 'flex flex-col gap-2', [h('span', 'text-[12px] font-bold text-toss-muted', t), h('div', 'grid grid-cols-3 gap-2', kids)]) : null;
   sheet('지역 골라 보기', '내 위치 없이도 이 지역 가게만 모아 봐요', [
     btn('w-full min-h-11 rounded-2xl text-[14px] ' + (!L.region ? 'bg-toss-act text-toss-act-ink border border-toss-act-line font-bold' : 'bg-toss-fill text-toss-ink font-semibold'), `전체 지역 (${base.length})`, () => pick('')),
-    sec('국내', kr), sec('해외', ab)].filter(Boolean), { from: true });
+    sec('국내', kr), sec('해외', ab)].filter(Boolean));
 }
 /** 위치 실패 안내 (사라지지 않음): 다시 시도 / 지역 고르기 */
 function locNotice() {
@@ -410,7 +628,7 @@ function locNotice() {
 function goNear() {
   if (S.here) { L.scope = 'near'; L.region = ''; L.shown = PAGE; return drawList(); }
   if (!navigator.geolocation) return toast('이 브라우저는 위치를 못 써요');
-  L.locBusy = true; L.locErr = ''; drawList(); toast('내 위치 찾는 중…', null, null, true);
+  L.locBusy = true; L.locErr = ''; flowY($('vList'), drawList); toast('내 위치 찾는 중…', null, null, true);
   navigator.geolocation.getCurrentPosition(p => {
     if (!L.locBusy) return;   // 그만 찾기를 누른 뒤에 온 위치는 버림
     L.locBusy = false; hideToast();
@@ -470,7 +688,7 @@ function sortSheet(tmp) {
       h('div', 'grid grid-cols-2 gap-2', [tab('today', '오늘 특정 시각'), tab('date', '날짜 + 시각')]), picker].filter(Boolean)),
     btn('w-full min-h-12 rounded-2xl bg-toss-blue text-white text-[15px] font-bold', '적용하기', () => {
       L.sort = t.sort; L.open = t.open; L.fam = !!t.fam; L.tripHint = null; L.unkOpen = false; L.shown = PAGE; closeSheet(); if (L.sort === 'near' && !S.here) goNear(); else drawList(); })
-  ], { from: true });
+  ]);
 }
 /** 세부 메뉴: 시트에 실제 있는 메뉴태그로 만듦 (태그가 늘면 저절로 늘어남). 묶음 이름은 그 태그가 가장 많이 붙은 음식문화 */
 function menuSheet() {
@@ -497,7 +715,7 @@ function menuSheet() {
       h('p', 'text-[12px] font-bold text-toss-muted mb-1.5', g === '아시안' || g === '기타·퓨전' ? g : g),
       h('div', 'grid grid-cols-3 gap-1.5', list.sort((a, b) => b[1] - a[1]).map(([t]) => chip(t)))]))),
     h('div', 'grid grid-cols-3 gap-2 pt-1', [btn('min-h-11 rounded-2xl bg-toss-fill text-toss-body text-[14px] font-bold', '초기화', () => { pick = []; src = 'all'; closeSheet(); L.tags = []; L.src = 'all'; drawList(); }), apply])
-  ], { from: true });
+  ]);
 }
 /** 카드 ⋯ 더보기 */
 function moreSheet(r) {
@@ -508,7 +726,7 @@ function moreSheet(r) {
     row('luggage', tripHas(r) ? '여행 일정에서 빼기' : '여행 일정에 담기', () => tripPick(r)),
     abroad(r) ? null : row('directions_car', '카카오T 택시 부르기', () => callTaxi(ptOf(r))),
     row('content_copy', '가게 정보 · 주소 복사', () => copy(shareText(r), '가게 정보 복사했어요')),
-    row('delete', '내 목록에서 빼기 (숨김)', () => { lsW('matjip.hidden', [...hidden(), keyOf(r)]); resetPool(); refresh(); toast('목록에서 뺐어요 — 설정에서 다시 볼 수 있어요'); }, true)
+    row('delete', '내 목록에서 빼기 (숨김)', () => { lsW('matjip.hidden', [...hidden(), keyOf(r)]); resetPool(); flowY($('vList'), refresh); toast('목록에서 뺐어요 — 설정에서 다시 볼 수 있어요'); }, true)
   ].filter(Boolean))]);
 }
 function shareText(r) {
@@ -529,7 +747,7 @@ function addRecent(q) {
 }
 /** 결과가 있는 검색어만 최근 검색에 (0건은 안 남김) */
 function saveRecentQ() { if (S.view === 'search' && SQ.q.trim() && sResults().rows.length) addRecent(SQ.q); }
-function openSearch() { show('search'); drawSearch(true); }
+function openSearch() { sideMove('in', () => { show('search'); drawSearch(true); window.scrollTo(0, 0); }); }   // 상세와 같은 옆으로 살짝 (빈 화면이 끼지 않게)
 function sFilter() {
   const f = Object.assign({}, SQ.f);
   QUICK.forEach(([t, , cond]) => { if (SQ.f[t]) Object.assign(f, cond); });
@@ -549,7 +767,7 @@ function sResults() {
   }
   const hit = found.nameHit, mh = found.menuHit, tier = r => !hit ? 0 : hit.has(r) ? 2 : mh.has(r) ? 1 : 0;
   const openT = f.open ? r => ({ open: 2, soon: 2, unk: 1 }[openState(r, f.open.date, f.open.min)] || 0) : () => 0;   // 영업 조건이면 영업시간 모르는 곳은 아래로
-  const out = sortRows(found.rows, near && S.here ? 'near' : 'rec', SQ.f.mine || nl.f.mine).sort((a, b) => openT(b) - openT(a) || tier(b) - tier(a));
+  const out = ordHold('search', JSON.stringify([SQ.q, SQ.f, hereSig()]), sortRows(found.rows, near && S.here ? 'near' : 'rec', SQ.f.mine || nl.f.mine).sort((a, b) => openT(b) - openT(a) || tier(b) - tier(a)));
   SQ.openAt = f.open || null;
   return { rows: out, fuzzy: found.fuzzy, tagOnly: hit && !f.open ? out.findIndex(r => tier(r) === 0) : -1, nl, unk, rest: words };   // 이름 → 실제 메뉴 → 분류만 맞은 가게
 }
@@ -604,11 +822,11 @@ function nlRead(text) {
 /** 칩 ×: 그 말만 검색어에서 지움 */
 function nlDrop(src) { SQ.q = SQ.q.replace(src, ' ').replace(/\s+/g, ' ').trim(); SQ.shown = S_PAGE; const i = $('sInput'); if (i) i.value = SQ.q; drawResults(); }
 function drawSearch(focus) {
-  const v = $('vSearch');
+  const v = $('vSearch'); holdY();
   const tg = (id, icon, label, color, fill) => {
     const on = !!SQ.f[id];
-    return btn('h-9 px-3 rounded-full text-[12px] inline-flex items-center gap-1 whitespace-nowrap transition-colors ' + (on ? PICK_ON : 'bg-toss-fill text-toss-ink font-semibold'),
-      [ic(fill ? icon + '-f' : icon, 'text-[15px] ' + (on ? '' : color)), h('span', '', label)], () => {
+    return btn('h-9 px-3 rounded-full text-[12px] inline-flex items-center gap-1 whitespace-nowrap transition-colors ' + (on ? PICK_ON : 'bg-toss-fill text-toss-ink border border-transparent font-semibold'),
+      [ic(fill ? icon + '-f' : icon, 'text-[15px] ' + (on ? '' : color)), fixW(label)], () => {
         if (id === 'near' && !S.here) return goNearThen(() => { SQ.f.near = true; drawSearch(); });
         SQ.f[id] = !on; SQ.shown = S_PAGE; drawSearch();
       }, { 'aria-pressed': String(on) });
@@ -619,7 +837,7 @@ function drawSearch(focus) {
   inp.addEventListener('input', () => { SQ.q = inp.value; SQ.shown = S_PAGE; clearTimeout(qT); qT = setTimeout(drawResults, 140); });
   inp.addEventListener('blur', () => { saveRecentQ(); drawRecent(); });
   inp.addEventListener('keydown', e => { if (e.key === 'Enter') { saveRecentQ(); inp.blur(); drawRecent(); } });
-  const rec = h('div', 'flex items-center gap-1.5 overflow-x-auto no-scrollbar');
+  const rec = h('div', 'min-h-8 flex items-center gap-1.5 overflow-x-auto no-scrollbar');   // 비어 있을 때도 칩과 같은 높이
   let recSig = '';
   const drawRecent = (force) => { const sig = JSON.stringify(recent()); if (!force && sig === recSig) return; recSig = sig; drawRecent_(); rec.scrollLeft = 0; };   // 같은 목록이면 다시 안 그림 (키보드가 내려가며 칩이 바뀌어 첫 탭이 씹히던 것)
   const drawRecent_ = () => rec.replaceChildren(...(recent().length ? recent().map(q => h('span', 'shrink-0 h-8 pl-3 pr-1.5 rounded-full border border-toss-line bg-toss-card text-toss-body text-[12px] font-medium inline-flex items-center gap-0.5 whitespace-nowrap', [
@@ -637,9 +855,9 @@ function drawSearch(focus) {
       h('div', 'flex flex-col gap-1.5', [h('div', 'flex items-center justify-between', [h('span', 'text-[12px] font-bold text-toss-muted', '최근 검색'), btn('text-[12px] font-semibold text-toss-muted', '전체 삭제', () => { lsW('matjip.recent', []); drawRecent(); })]), rec]),
       h('div', 'flex flex-col gap-1.5', [h('span', 'text-[12px] font-bold text-toss-muted', '빠른 조건'), h('div', 'flex items-center gap-1.5 overflow-x-auto no-scrollbar', QUICK.map(([t, i]) => {
         const on = !!SQ.f[t];
-        return btn('shrink-0 h-9 px-3 rounded-full text-[12px] inline-flex items-center gap-1 whitespace-nowrap transition-colors ' + (on ? PICK_ON : 'bg-toss-fill text-toss-ink font-semibold'), [ic(i, 'text-[15px]'), h('span', '', t)], () => { SQ.f[t] = !on; SQ.shown = S_PAGE; drawSearch(); }, { 'aria-pressed': String(on) });
+        return btn('shrink-0 h-9 px-3 rounded-full text-[12px] inline-flex items-center gap-1 whitespace-nowrap transition-colors ' + (on ? PICK_ON : 'bg-toss-fill text-toss-ink border border-transparent font-semibold'), [ic(i, 'text-[15px]'), fixW(t)], () => { SQ.f[t] = !on; SQ.shown = S_PAGE; drawSearch(); }, { 'aria-pressed': String(on) });
       }))]),
-      btn('w-full min-h-11 px-4 rounded-2xl bg-toss-fill text-toss-body text-[13px] font-semibold flex items-center justify-between gap-2 text-left', [h('span', 'inline-flex items-center gap-2 min-w-0', [ic('edit_note', 'text-[18px] text-toss-bluet shrink-0'), h('span', 'truncate', '한 줄로 방문 기록 (예: 어제 소문난불백 4점, 또 갈래)')]), h('span', 'text-toss-bluet font-bold shrink-0', '열기')], () => lineSheet())   // Stitch 10차 9
+      btn('w-full min-h-11 px-4 rounded-2xl bg-toss-fill text-toss-body text-[13px] font-semibold flex items-center justify-between gap-2 text-left', [h('span', 'inline-flex items-center gap-2 min-w-0', [ic('edit_note', 'text-[18px] text-toss-bluet shrink-0'), h('span', 'truncate', '한 줄로 방문 기록 (예: 소문난불백 4점)')]), h('span', 'text-toss-bluet font-bold shrink-0', '열기')], () => lineSheet())   // Stitch 10차 9
     ]),
     h('main', 'px-4 flex flex-col gap-2.5', null, { id: 'sList' }));
   drawResults();
@@ -680,16 +898,17 @@ function sCard(r) {
     mt || tbtn || ob ? h('div', 'flex items-center justify-between gap-2', [mt ? h('p', 'flex items-center gap-1.5 text-[13px] text-toss-body min-w-0 break-keep', [ic(mi, 'text-[16px] text-toss-muted shrink-0'), h('span', 'truncate', mt)]) : h('span', ''), ob, tbtn].filter(Boolean)) : null,
     box
   ].filter(Boolean));
-  c.addEventListener('click', () => { saveRecentQ(); openDetail(r, c); });
+  c.addEventListener('click', () => { saveRecentQ(); openDetail(r); });
   return c;
 }
 function drawResults() {
-  const box = $('sList'); if (!box) return;
+  const box = $('sList'); if (!box) return; holdY();
   if (!S.data.db) return box.replaceChildren(stateBox('load'));
   const { rows, fuzzy, tagOnly, nl, unk, rest } = sResults();
   const any = SQ.q.trim() || Object.values(SQ.f).some(Boolean), shown = Math.min(rows.length, SQ.shown);
   const nb = $('sNl');
   if (nb) {   // 알아들은 조건 칩 (×로 그 말만 빠짐)
+    const hd = nb.parentElement, h0 = hd.offsetHeight; queueMicrotask(() => growEl(hd, h0, box));
     nb.hidden = !nl.chips.length;
     nb.replaceChildren(...(nl.chips.length ? [h('div', 'flex items-center gap-1.5 overflow-x-auto no-scrollbar', [h('span', 'text-[12px] font-bold text-toss-muted shrink-0 mr-0.5', '알아들은 조건')].concat(nl.chips.map(c => {
       const needLoc = c.t === '가까운 곳' && !S.here;
@@ -704,36 +923,53 @@ function drawResults() {
       h('div', 'flex items-center gap-2.5 min-w-0', [h('span', 'text-[12px] font-semibold text-toss-muted truncate', SQ.f.near ? '내 위치 · 10km 안' : fuzzy.length ? `'${fuzzy.join(' ')}' 비슷한 말로 찾음` : ''),
         rows.some(r => nativeMenus(r).length) ? btn('text-[12px] font-bold text-toss-bluet shrink-0 inline-flex items-center gap-1 whitespace-nowrap', [ic('translate', 'text-[15px]'), h('span', '', SQ.f.nat ? '현지어 닫기' : '현지어')], () => { SQ.f.nat = !SQ.f.nat; SQ.natFlip = new Set(); drawResults(); }, { 'aria-pressed': String(!!SQ.f.nat) }) : null].filter(Boolean))]),
     say ? h('p', 'px-1 text-[12px] font-semibold text-toss-muted break-keep', say) : '',
-    ...(rows.length ? rows.slice(0, shown).flatMap((r, i) => i === tagOnly && i > 0 ? [h('p', 'px-1 pt-2 text-[12px] font-bold text-toss-muted break-keep', `메뉴 분류로만 묶인 가게 ${rows.length - i}곳 (메뉴판엔 없을 수 있어요)`), sCard(r)] : [sCard(r)])
+    ...(rows.length ? rows.slice(0, shown).flatMap((r, i) => i === tagOnly && i > 0 ? [h('p', 'px-1 pt-2 text-[12px] font-bold text-toss-muted break-keep', `메뉴 분류로만 묶인 가게 ${rows.length - i}곳 (메뉴판엔 없을 수 있어요)`), keyed(sCard(r), r)] : [keyed(sCard(r), r)])
         .concat(moreBox(rows.length, shown, S_PAGE, () => { SQ.shown += S_PAGE; drawResults(); }) || [])
       : [stateBox('empty', nl.chips.length ? '조건 칩의 ×를 눌러 하나씩 빼 보세요.' : '검색어나 빠른 조건을 바꿔 보세요.')]));
-  if (!rows.length && !SQ.none) shakeEl(box.lastElementChild.firstElementChild);   // 결과가 없어진 순간 한 번만 (글자마다 흔들지 않게)
-  SQ.none = !rows.length;
 }
 
 /* ───── 상세 (Stitch v2_2) ───── */
 let DETAIL = null;
-/** 상세 열기. from = 누른 카드 → 카드 이름이 상세 제목으로 이어짐 (View Transitions, 안 되는 브라우저·동작 줄이기면 바로 바뀜) */
-function openDetail(r, from) {
-  // 자리표시를 먼저 띄우고 내용은 그다음 화면에 그림 → 누르면 바로 반응하고, 내용은 부드럽게 들어옴
-  const go = () => { DETAIL = r; show('detail'); const v = $('vDetail'); v.classList.remove('view-in'); drawDetail(); window.scrollTo(0, 0);
-    if (calm()) return;
-    const m = v.querySelector('main'); if (m) [...m.children].forEach((x, i) => { if (i || !t) x.classList.add('m-rise'); }); };   // 이름이 이어지는 맨 위 칸은 그대로
-  const t = from && from.querySelector && from.querySelector('h2');
-  if (!t || !document.startViewTransition || calm()) return go();
-  t.style.viewTransitionName = 'shop-name'; DETAIL_FROM = from.dataset.k || null;
-  document.startViewTransition(() => { t.style.viewTransitionName = ''; go(); const h1 = document.querySelector('#vDetail h1'); if (h1) h1.style.viewTransitionName = 'shop-name'; })
-    .finished.finally(() => { const h1 = document.querySelector('#vDetail h1'); if (h1) h1.style.viewTransitionName = ''; });
+/** 상세 열기·닫기: 옆으로 살짝 (바보가 고른 E). 화면은 누르는 즉시 바꾸고, 앞 화면을 잠깐 고정해 겹쳐 둠.
+    브라우저의 View Transitions는 늦게 시작돼 빨리 뒤로 가면 화면이 꼬여서 안 씀 */
+let SIDE_END = null;   // 움직이는 중이면 바로 끝내기 (paint가 먼저 부름)
+function sideMove(dir, run) {
+  const el = () => $('v' + S.view[0].toUpperCase() + S.view.slice(1));
+  if (SIDE_END) SIDE_END();
+  const a = el(), q = a.getBoundingClientRect(); run(); const b = el(); b.classList.remove('view-in');   // 원래 있던 올라오는 움직임과 겹치지 않게
+  if (calm() || a === b) return;
+  const inn = dir === 'in', top = inn ? b : a, bot = inn ? a : b, o = { duration: inn ? 220 : 180, easing: 'cubic-bezier(0.22,1,0.36,1)', fill: 'both' };
+  a.classList.remove('view-in'); a.hidden = false; a.inert = true; a.classList.add('side-old'); Object.assign(a.style, { top: q.top + 'px', left: q.left + 'px', width: q.width + 'px' });
+  const box = a.parentElement; top.classList.add('side-top'); [document.body, box].forEach(e => e.classList.add('side-clip'));
+  const f = [{ transform: 'translateX(28px)' }, { transform: 'none' }], p = [{ opacity: 0 }, { opacity: 1 }], g = [{ transform: 'none' }, { transform: 'translateX(-14px)' }];
+  if (!inn) [f, g, p].forEach(z => z.reverse());
+  const x = [top.animate(p, o)].concat([...top.children].map(c => c.animate(f, o)), [...bot.children].map(c => c.animate(g, o)));   // 화면째로 밀면 아래 고정 막대가 튀어서 칸마다 밀음
+  SIDE_END = () => {
+    SIDE_END = null; x.forEach(k => k.cancel());
+    a.hidden = a !== el(); a.inert = false; a.classList.remove('side-old'); Object.assign(a.style, { top: '', left: '', width: '' });
+    top.classList.remove('side-top'); [document.body, box].forEach(e => e.classList.remove('side-clip'));
+  };
+  const end = SIDE_END; setTimeout(() => { if (SIDE_END === end) end(); }, o.duration + 20);
 }
-let DETAIL_FROM = null;
-/** 상세에서 뒤로: 제목이 원래 카드 이름 자리로 돌아감 */
-function backTransition(run) {
-  const h1 = document.querySelector('#vDetail h1'), card = DETAIL_FROM; DETAIL_FROM = null;
-  if (!h1 || !card || !document.startViewTransition || calm() || S.view !== 'detail') return run();
-  h1.style.viewTransitionName = 'shop-name';
-  document.startViewTransition(() => { h1.style.viewTransitionName = ''; run(); const t = cardH2(card); if (t) t.style.viewTransitionName = 'shop-name'; })
-    .finished.finally(() => { const t = cardH2(card); if (t) t.style.viewTransitionName = ''; });
+/** 하단 탭 전환 (바보): 맛집은 왼쪽, 여행은 오른쪽에 나란히 있는 듯 화면이 통째로 미끄러짐. 하단 막대는 가만히 */
+function pageSlide(run) {
+  if (SIDE_END) SIDE_END();
+  const el = () => S.view === 'list' ? $('vList') : S.view === 'trip' ? $('vTrip') : null;
+  const a = el(); if (a) a.getAnimations({ subtree: true }).forEach(x => { if (x.effect.getComputedTiming().endTime !== Infinity) x.finish(); });   // 자라던 칸은 먼저 끝내고 미끄러짐
+  const q = a && a.getBoundingClientRect(); run(); const b = el();
+  if (!a || !b || a === b || calm()) return;
+  b.classList.remove('view-in');
+  const to = b === $('vTrip') ? 1 : -1, box = a.parentElement, o = { duration: 320, easing: 'cubic-bezier(0.32,0.72,0,1)', fill: 'both' };
+  a.classList.remove('view-in'); a.hidden = false; a.inert = true; a.classList.add('side-old'); Object.assign(a.style, { top: q.top + 'px', left: q.left + 'px', width: q.width + 'px' });
+  box.classList.add('tab-clip');
+  const x = [a.animate([{ transform: 'none' }, { transform: `translateX(${-100 * to}%)` }], o), b.animate([{ transform: `translateX(${100 * to}%)` }, { transform: 'none' }], o)];
+  const end = SIDE_END = () => {
+    SIDE_END = null; x.forEach(k => k.cancel());
+    a.hidden = a !== el(); a.inert = false; a.classList.remove('side-old'); Object.assign(a.style, { top: '', left: '', width: '' });
+    box.classList.remove('tab-clip');
+  };
+  setTimeout(() => { if (SIDE_END === end) end(); }, o.duration + 20);
 }
-function cardH2(k) { const c = [...document.querySelectorAll('[data-k]')].find(e => e.dataset.k === k && e.offsetParent); return c && c.querySelector('h2');
-}
+function openDetail(r) { sideMove('in', () => { DETAIL = r; show('detail'); drawDetail(); window.scrollTo(0, 0); }); }
+function backTransition(run) { if (!['detail', 'search'].includes(S.view) || BASE.jump) return run(); sideMove('out', run); }
 /** 영업시간: 요일별 줄, 오늘은 진하게 + '오늘' 표시 */
