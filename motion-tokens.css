@@ -32,8 +32,8 @@
 .justify-start { justify-content: flex-start; }
 
 /* 카드 이름 → 상세 제목 (View Transitions, 1.2.6). 나머지 화면은 짧게 겹쳐 바뀜 */
-::view-transition-group(shop-name) { animation-duration: var(--m-base); animation-timing-function: var(--m-out); }
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--m-fast); }
+::view-transition-group(shop-name) { animation-duration: 260ms; animation-timing-function: var(--m-out); }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }   /* 10차 안 A: 화면 전체 페이드 없음 — 이름만 이어지고 나머지는 .m-rise */
 @media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
 
 /* 아이폰은 16px보다 작은 입력칸을 누르면 화면을 확대함 → 손가락으로 쓰는 기기에서는 16px로 */
@@ -52,3 +52,54 @@
 .no-bar::-webkit-scrollbar { display: none; }
 textarea { resize: none; }
 @media (prefers-reduced-motion: reduce) { .m-fill { animation: none; } }
+
+/* ───── 10차 (1.2.8, Stitch 10차 시안) ───── */
+.opacity-50 { opacity: 0.5; }   /* 다시 계산 전의 옛 시각·구간 */
+.self-start { align-self: flex-start; }
+.text-toss-card { color: rgb(var(--card)); }
+/* 상세 열기 안 A: 이름 말고 나머지 칸이 아래에서 살짝 올라옴 (260ms) */
+.m-rise { animation: mRise 260ms var(--m-out) both; }
+@keyframes mRise { from { opacity: 0; transform: translateY(var(--m-rise)); } to { opacity: 1; transform: none; } }
+/* 시트 손잡이·제목 줄: 끌어내려 닫기 */
+.sheet-grab { touch-action: none; cursor: grab; }
+section > .sheet-grab:first-child { padding: 10px 0 6px; margin: -10px 0 -6px; }
+/* 토스트 퇴장 220ms */
+.toast.toast-out { animation: toastOut 220ms var(--m-in) forwards; }
+@keyframes toastOut { to { opacity: 0; translate: 0 10px; } }
+/* 코스 카드 꾹 누름: 진동 없이도 들린 게 보이게 (아이폰) */
+.lift { outline: 2px solid rgb(var(--blue)); outline-offset: -2px; }
+.lift-tag { position: absolute; top: -11px; left: 50%; translate: -50% 0; padding: 2px 10px; border-radius: 9999px; background: rgb(var(--blue)); color: #fff; font-size: 11px; font-weight: 700; white-space: nowrap; pointer-events: none; }
+.dragging .trip-item:not(.lift) { opacity: 0.7; transition: opacity 160ms ease; }
+@media (prefers-reduced-motion: reduce) { .m-rise, .toast.toast-out { animation: none; } }
+
+/* ───── 1.2.9 모션 (바보 모션 정리): 어디서 왔고 어디로 가는지 알려 줄 때만 ───── */
+/* 거르는 조건을 바꾸면 카드가 차례로 (앞 8장, 30ms 간격 → 다 합쳐 430ms) */
+.m-stag { animation: mRise var(--m-base) var(--m-out) backwards; }
+/* 필터 시트: 누른 버튼에서 펼쳐지고 그쪽으로 접힘 (transform-origin 은 core.js sheet) */
+.origin-in { animation: originIn 280ms var(--m-out); }
+@keyframes originIn { from { opacity: 0; transform: scale(0.3); } 45% { opacity: 1; } to { opacity: 1; transform: none; } }
+.origin-out { opacity: 0; transform: scale(0.3); transition: transform 220ms var(--m-in), opacity 200ms ease-in; }
+/* 탭 표시: 고른 칸 뒤에 깔린 판이 앞 칸에서 미끄러져 옴 (core.js tabSlide) */
+.tabs { isolation: isolate; }
+.tab-th { position: absolute; inset: 0; z-index: -1; transform-origin: left center; pointer-events: none; }
+.tab-th.edge { inset: -1px; }
+.tab-up { z-index: 1; }
+/* 저장 버튼: 동그란 로딩 → 체크 (core.js morphBtn) */
+.morph { width: 100%; padding-left: 0 !important; padding-right: 0 !important; margin-left: auto; margin-right: auto; border-radius: 9999px !important; display: inline-flex; align-items: center; justify-content: center; background-color: rgb(var(--blue)) !important; color: #fff !important; overflow: hidden; transition: max-width var(--m-base) var(--m-out), border-radius var(--m-base) var(--m-out) !important; }
+.morph-spin { width: 20px; height: 20px; border-radius: 9999px; border: 2.5px solid rgb(255 255 255 / 0.35); border-top-color: #fff; flex: none; }
+.morph-ok { animation: okPop 240ms var(--m-out); }
+@keyframes okPop { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .m-stag, .origin-in, .morph-ok { animation: none; } .origin-out, .morph { transition: none !important; } }
+
+/* ───── 1.2.10 모션 (core.js popCls · shakeEl · roll · rubber) ───── */
+/* 찜·체크: 방금 켰을 때만 꾹 눌림 (바보가 고름, 평점 발자국과 같은 느낌) */
+.m-press { animation: mPress 280ms var(--m-out); }
+.m-press-s { animation: mPressS 240ms var(--m-out); }
+@keyframes mPress { 40% { transform: scale(0.75); } }
+@keyframes mPressS { 40% { transform: scale(0.82); } }
+/* 숫자 굴리기: 바뀐 자리만 옛 숫자와 새 숫자를 한 칸에 겹쳐 둠 */
+.roll-c { display: inline-grid; clip-path: inset(0); }
+.roll-c > span { grid-area: 1 / 1; }
+/* 시트를 위로 당길 때 아래에 틈이 안 보이게 */
+.sheet-pull { box-shadow: 0 40px 0 rgb(var(--card)); }
+@media (prefers-reduced-motion: reduce) { .m-press, .m-press-s { animation: none; } }

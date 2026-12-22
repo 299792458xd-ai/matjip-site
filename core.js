@@ -3,7 +3,7 @@
    데이터는 이 파일에 없음. 맛집사이트.gs 웹 앱에서 열쇠로 받음.
    오프라인 저장(IndexedDB)은 '이 기기에 저장'을 켠 기기에서만, 열쇠가 막히거나 [지우기] 하면 같이 지움 */
 
-const VER = '1.2.7';   // 사이트 파일 버전
+const VER = '1.2.11';   // 사이트 파일 버전
 const SKEY = 'matjip.conn', PKEY = 'matjip.pending';
 const URL_OK = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]{20,}\/exec$/;
 const KEY_OK = /^[A-Za-z0-9_-]{43}$/;
@@ -297,7 +297,7 @@ let SHEET = null;
 function sheet(title, label, body, opt) {
   opt = opt || {};
   let layer = null;
-  const re = !!SHEET;
+  const re = !!SHEET, from = !opt.from || calm() ? null : re ? SHEET.from : TAP && Date.now() - TAP.t < 500 ? TAP : null;   // from: 누른 버튼에서 펼쳐짐 (필터 시트)
   if (SHEET) { layer = SHEET.layer; SHEET.back.remove(); SHEET.box.remove(); }   // 시트 → 시트: 기록 칸은 그대로, 다시 올라오는 움직임 없이
   const back = h('div', (re ? '' : 'scrim-in ') + 'fixed inset-0 bg-toss-scrim/40 z-30 max-w-md mx-auto', null, { on: { click: () => closeSheet() } });
   let box;
@@ -308,26 +308,50 @@ function sheet(title, label, body, opt) {
         h('div', 'flex items-center gap-1.5 shrink-0', [opt.action || null, btn('w-9 h-9 rounded-full bg-toss-fill text-toss-body inline-flex items-center justify-center shrink-0', ic('close', 'text-[20px]'), () => closeSheet(), { 'aria-label': '닫기' })].filter(Boolean))])
     ].concat(body), { role: 'dialog', 'aria-modal': 'true', 'aria-label': typeof title === 'string' ? title : title.textContent });
     box = h('div', 'fixed inset-0 z-40 flex items-center justify-center pointer-events-none max-w-md mx-auto ' + (opt.full ? 'p-0' : 'p-3'), panel);   // full: 점원에게 보여줄 땐 화면 가득
-    back.className = 'scrim-in fixed inset-0 bg-toss-ink/65 backdrop-blur-sm z-30 max-w-md mx-auto';
-  } else box = h('section', (re ? '' : 'sheet-in ') + 'fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-toss-card rounded-t-3xl p-5 pb-7 z-40 flex flex-col gap-3.5 shadow-2xl max-h-[85vh] overflow-y-auto', [
-    h('div', 'w-10 h-1 rounded-full bg-toss-line mx-auto shrink-0'),
-    h('div', 'flex items-center justify-between gap-2', [
+    back.className = 'scrim-in fixed inset-0 bg-toss-ink/65 z-30 max-w-md mx-auto';   // 흐림 효과는 폰에서 버벅여서 뺌
+  } else box = h('section', (re || from ? '' : 'sheet-in ') + 'fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-toss-card rounded-t-3xl p-5 pb-7 z-40 flex flex-col gap-3.5 shadow-2xl max-h-[85vh] overflow-y-auto', [
+    h('div', 'sheet-grab shrink-0', h('div', 'w-10 h-1 rounded-full bg-toss-line mx-auto')),
+    h('div', 'sheet-grab flex items-center justify-between gap-2', [
       h('div', 'min-w-0', [h('h2', 'text-[18px] font-bold text-toss-ink break-keep', title), label ? h('p', 'text-[12px] font-medium text-toss-muted mt-0.5 break-keep', label) : null]),
       btn('text-[13px] font-bold text-toss-muted shrink-0', '닫기', () => closeSheet())
     ])
   ].concat(body), { role: 'dialog', 'aria-modal': 'true', 'aria-label': typeof title === 'string' ? title : title.textContent });
   document.body.append(back, box);
+  if (from) { const q = box.getBoundingClientRect(); box.style.transformOrigin = `${from.x - q.left}px ${from.y - q.top}px`; if (!re) box.classList.add('origin-in'); }
+  if (!opt.center) sheetDrag(box);
   if (!layer) { layer = { close: how => closeSheet(how) }; pushLayer(layer); }
-  SHEET = { back, box, layer, onClose: opt.onClose, center: !!opt.center };
+  SHEET = { back, box, layer, from, onClose: opt.onClose, center: !!opt.center };
   document.documentElement.style.overflow = 'hidden';   // 창 뒤 화면이 같이 스크롤되지 않게
   return box;
+}
+/** 손잡이·제목 줄을 끌어내리면 닫힘, 덜 끌면 제자리로 (Stitch 10차 3) */
+function sheetDrag(box) {
+  let y0 = null, dy = 0, id = 0, t0 = 0, moved = false;
+  box.addEventListener('pointerdown', e => {
+    if (e.button > 0 || box.scrollTop > 2 || !e.target.closest('.sheet-grab') || e.target.closest('button,input,textarea,a,select')) return;
+    y0 = e.clientY; dy = 0; moved = false; id = e.pointerId; t0 = Date.now();
+  });
+  box.addEventListener('pointermove', e => {
+    if (y0 == null || e.pointerId !== id) return;
+    const raw = e.clientY - y0; dy = Math.max(0, raw);
+    if (moved || Math.abs(raw) > 4) { moved = true; box.classList.add('sheet-pull'); try { box.setPointerCapture(id); } catch (x) { } box.style.transition = 'none'; box.style.transform = `translateY(${raw < 0 ? rubber(raw, 32) : raw}px)`; }   // 위로는 고무줄
+  });
+  const up = e => {
+    if (y0 == null || e.pointerId !== id) return;
+    y0 = null; const fast = dy > 40 && dy / Math.max(1, Date.now() - t0) > 0.6;
+    if (dy > 110 || fast) { box.style.transition = 'transform 220ms cubic-bezier(0.22,1,0.36,1)'; box.style.transform = 'translateY(100%)'; if (SHEET && SHEET.box === box) closeSheet(); }
+    else if (moved) { box.style.transition = 'transform 220ms cubic-bezier(0.22,1,0.36,1)'; box.style.transform = ''; setTimeout(() => { if (y0 == null) { box.style.transition = ''; box.classList.remove('sheet-pull'); } }, 240); }
+    dy = 0;
+  };
+  box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
 }
 /** how: 'pop'(뒤로 버튼으로 닫힘) · 'reuse'(바로 다른 화면·시트를 열 때) · 비움(그냥 닫기) */
 function closeSheet(how) {
   if (!SHEET) return;
   const s = SHEET; SHEET = null;
   document.documentElement.style.overflow = '';
-  s.back.classList.add('scrim-out'); s.box.classList.add(s.center ? 'scrim-out' : 'sheet-out'); s.back.style.pointerEvents = s.box.style.pointerEvents = 'none';
+  s.back.classList.add('scrim-out'); s.box.classList.add(s.center ? 'scrim-out' : s.from && !s.box.style.transform ? 'origin-out' : 'sheet-out');   // 끌어내린 시트는 아래로, 필터 시트는 버튼 쪽으로
+  s.back.style.pointerEvents = s.box.style.pointerEvents = 'none';
   setTimeout(() => { s.back.remove(); s.box.remove(); }, 270);   // 아래로 내려가며 닫힘
   dropLayer(s.layer, how);
   if (s.onClose) s.onClose();
@@ -364,15 +388,102 @@ function leaveEl(el, fn) {
   setTimeout(end, 400);   // transitionend 가 안 올 때
 }
 
+/* ───── 1.2.9 모션: 어디서 왔고 어디로 가는지 ───── */
+/** 마지막으로 누른 버튼의 가운데 (필터 시트가 펼쳐지는 자리) */
+let TAP = null;
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button'); if (!b) return; const q = b.getBoundingClientRect(); TAP = { x: q.left + q.width / 2, y: q.top + q.height / 2, t: Date.now() }; }, true);
+/** 탭 표시가 앞 자리에서 미끄러져 옴. tabPick(누를 때) → 다시 그린 뒤 tabSlide. 중간에 또 그려도 이어서 움직임 */
+const TABM = {}, TAB_MS = 260;
+function tabPick(key, i) { TABM[key] = { i, t: 0 }; }
+function tabSlide(wrap, key, cur) {
+  const m = TABM[key]; if (!m || m.i === cur || calm()) return wrap;
+  const now = performance.now(); m.t = m.t || now; const past = now - m.t;
+  if (past >= TAB_MS) { delete TABM[key]; return wrap; }
+  queueMicrotask(() => {   // 화면에 붙은 뒤, 그려지기 전
+    const a = wrap.children[m.i], b = wrap.children[cur], th = b && b.querySelector('.tab-th');
+    if (!wrap.isConnected || !a || !th || !b.offsetWidth) return;
+    const o = { duration: TAB_MS, easing: 'cubic-bezier(0.22,1,0.36,1)' };
+    [th.animate([{ transform: `translateX(${a.offsetLeft - b.offsetLeft}px) scaleX(${a.offsetWidth / b.offsetWidth})` }, { transform: 'none' }], o),
+      th.animate([{ scale: '1 1' }, { scale: '1.1 0.94', offset: 0.35 }, { scale: '1 1' }], { duration: TAB_MS })].forEach(x => { x.currentTime = past; });
+  });
+  return wrap;
+}
+const MODE_I = ['car', 'walk', 'transit'];
+const tabTh = cls => h('span', 'tab-th ' + cls, null, { 'aria-hidden': 'true' });
+/** 저장 버튼: 동그란 로딩으로 줄었다가 체크. job이 false를 돌려주면(실패) 체크 없이 원래대로 */
+async function morphBtn(b, job) {
+  if (b.dataset.busy) return false;
+  const kids = [...b.childNodes], w = b.offsetWidth, hh = b.offsetHeight, soft = calm();
+  b.dataset.busy = '1'; b.disabled = true; b.setAttribute('aria-busy', 'true');
+  b.style.maxWidth = w + 'px'; b.style.minHeight = hh + 'px'; b.classList.add('morph'); b.replaceChildren(h('span', 'morph-spin animate-spin', null, { role: 'status', 'aria-label': '저장 중' }));
+  if (!soft) { void b.offsetWidth; b.style.maxWidth = hh + 'px'; }
+  const back = () => { b.replaceChildren(...kids); b.style.maxWidth = w + 'px'; b.classList.remove('morph'); b.disabled = false; b.removeAttribute('aria-busy'); delete b.dataset.busy; setTimeout(() => { if (!b.dataset.busy) b.style.maxWidth = b.style.minHeight = ''; }, 240); };
+  let ok;
+  try { [ok] = await Promise.all([job(), new Promise(r => setTimeout(r, soft ? 0 : 260))]); } catch (e) { back(); throw e; }
+  if (ok === false) { back(); return false; }
+  b.replaceChildren(ic('check', 'morph-ok text-[22px]')); b.setAttribute('aria-label', '저장됨');
+  await new Promise(r => setTimeout(r, soft ? 0 : 380));
+  return true;
+}
+
+/* ───── 1.2.10 모션: 눌림 피드백 · 흔들기 · 숫자 굴리기 · 고무줄 ───── */
+/** 찜·체크: 방금 켠 것만 꾹 눌림. popMark(켤 때) → 그릴 때 popCls */
+const POP = {};
+const popMark = key => { POP[key] = performance.now(); };
+const popCls = (key, cls) => POP[key] && performance.now() - POP[key] < 300 && !calm() ? ' ' + (cls || 'm-press') : '';
+/** 잘못 넣은 칸·결과 없음을 좌우로 가볍게 흔듦 */
+function shakeEl(el) {
+  if (!el || calm()) return;
+  el.animate([0, -6, 5, -3, 2, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 320, easing: 'ease-out' });
+}
+/** 글 속 첫 숫자에서 바뀐 자리만 굴림. 커지면 위로, 작아지면 아래로. past = 이미 지난 시간(ms) */
+const ROLL_MS = 320, NUM = /\d[\d.]*/;
+function roll(el, was, now, past) {
+  const a = NUM.exec(was || ''), b = NUM.exec(now), id = el._roll = (el._roll || 0) + 1;
+  if (!a || !b || a[0] === b[0] || calm()) return void (el.textContent = now);
+  const up = parseFloat(b[0]) > parseFloat(a[0]) ? 1 : -1, gap = b[0].length - a[0].length, o = { duration: ROLL_MS, easing: 'cubic-bezier(0.22,1,0.36,1)', fill: 'both' };
+  const cells = [...b[0]].map((c, i) => {
+    const old = a[0][i - gap] || '';   // 오른쪽 끝을 맞춰 비교
+    if (old === c || !/\d/.test(c)) return c;
+    const x = h('span', '', /\d/.test(old) ? old : '', { 'aria-hidden': 'true' }), y = h('span', '', c);
+    [x.animate([{ transform: 'none', opacity: 1 }, { transform: `translateY(${-100 * up}%)`, opacity: 0 }], o),
+      y.animate([{ transform: `translateY(${100 * up}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], o)].forEach(k => { k.currentTime = past || 0; });
+    return h('span', 'roll-c', [x, y]);
+  });
+  el.replaceChildren(now.slice(0, b.index), ...cells, now.slice(b.index + b[0].length));
+  setTimeout(() => { if (el._roll === id) el.textContent = now; }, ROLL_MS - (past || 0) + 40);
+}
+/** 화면에 있는 글 바꾸기 */
+function rollSet(el, text) { const was = el._txt == null ? el.textContent : el._txt; el._txt = text; if (was !== text) roll(el, was, text); }
+/** 매번 새로 그리는 글: key로 앞 값을 기억 */
+const ROLLK = {};
+function rollKeep(el, key, text) {
+  const now = performance.now(); let k = ROLLK[key];
+  if (!k || k.to !== text) k = ROLLK[key] = { from: k && k.to, to: text, t: now };
+  if (k.from && now - k.t < ROLL_MS) roll(el, k.from, text, now - k.t); else el.textContent = text;
+  return el;
+}
+/** 고무줄: 끝을 넘겨 끌수록 덜 따라옴 (최대 max px) */
+const rubber = (d, max) => Math.sign(d) * max * (1 - 1 / (Math.abs(d) * 0.55 / max + 1));
+const inSheet = el => !!SHEET && SHEET.box.contains(el);
+
 let toastT = 0;
 /** 알림. act·fn을 주면 오른쪽에 버튼 (예: 되돌리기) */
 /** keep=true면 hideToast()가 올 때까지 남음 (위치 찾는 중처럼 오래 걸리는 일) */
-function hideToast() { const e = $('toast'); if (e) e.hidden = true; clearTimeout(toastT); }
+function hideToast() { toastOut($('toast')); clearTimeout(toastT); }
+/** 토스트가 뚝 사라지지 않고 아래로 살짝 내려가며 사라짐 (Stitch 10차 3, 220ms) */
+function toastOut(e) {
+  if (!e || e.hidden) return;
+  if (calm()) { e.hidden = true; return; }
+  e.classList.add('toast-out'); clearTimeout(e._out);
+  e._out = setTimeout(() => { e.hidden = true; e.classList.remove('toast-out'); }, 220);
+}
 function toast(t, act, fn, keep) {
   let e = $('toast');
   if (!e) { e = h('div', 'toast fixed left-1/2 -translate-x-1/2 bottom-24 z-50 max-w-[92%] px-4 py-2.5 rounded-full bg-[#191F28] text-white text-[13px] font-semibold shadow-lg break-keep flex items-center gap-3', null, { id: 'toast', role: 'status' }); document.body.append(e); }   // Stitch 14: 어두운 알약
-  e.replaceChildren(...[h('span', 'text-center flex-1', t), act ? btn('shrink-0 px-2.5 py-1 rounded-full text-[#A5B4FC] text-[13px] font-bold', act, () => { e.hidden = true; fn(); }) : null].filter(Boolean));
-  e.hidden = false; clearTimeout(toastT); if (!keep) toastT = setTimeout(() => { e.hidden = true; }, act ? 5000 : 2600);
+  e.replaceChildren(...[h('span', 'text-center flex-1', t), act ? btn('shrink-0 px-2.5 py-1 rounded-full text-[#A5B4FC] text-[13px] font-bold', act, () => { toastOut(e); fn(); }) : null].filter(Boolean));
+  clearTimeout(e._out); e.classList.remove('toast-out');
+  e.hidden = false; clearTimeout(toastT); if (!keep) toastT = setTimeout(() => toastOut(e), act ? 5000 : 2600);
 }
 /** 복사: 클립보드 → 안 되면 예전 방식. 누른 버튼(el)에도 '복사됨' 표시 */
 function copy(t, ok, el) {
@@ -389,9 +500,10 @@ const PICK_ON = 'bg-toss-act text-toss-act-ink border border-toss-act-line font-
 const PICK_OFF = 'bg-toss-fill text-toss-body border border-transparent font-semibold';
 /** 세그먼트(2~3칸) — 고른 칸은 흰 카드 */
 function seg(items, cur, onPick, cls) {
-  return h('div', 'grid gap-1 p-1 rounded-2xl bg-toss-fill ' + (cls || `grid-cols-${items.length}`), items.map(([v, label, icon]) => {
+  const key = items.map(x => x[0]).join(), at = items.findIndex(x => x[0] === cur);
+  return tabSlide(h('div', 'tabs grid gap-1 p-1 rounded-2xl bg-toss-fill ' + (cls || `grid-cols-${items.length}`), items.map(([v, label, icon]) => {
     const on = v === cur;
-    return btn('min-h-10 rounded-xl text-[14px] inline-flex items-center justify-center gap-1.5 ' + (on ? 'bg-toss-card text-toss-ink font-bold shadow-sm' : 'text-toss-muted font-semibold'),
-      [icon ? ic(icon, 'text-[17px] ' + (on ? 'text-toss-bluet' : '')) : null, h('span', '', label)], () => onPick(v), { 'aria-pressed': String(on) });
-  }));
+    return btn('min-h-10 rounded-xl text-[14px] inline-flex items-center justify-center gap-1.5 ' + (on ? 'relative text-toss-ink font-bold' : 'text-toss-muted font-semibold'),
+      [on ? tabTh('bg-toss-card shadow-sm rounded-xl') : null, icon ? ic(icon, 'text-[17px] ' + (on ? 'text-toss-bluet' : '')) : null, h('span', '', label)], () => { tabPick(key, at); onPick(v); }, { 'aria-pressed': String(on) });
+  })), key, at);
 }

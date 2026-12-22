@@ -78,30 +78,37 @@ async function loadMine() {
   V.busy = false;
   if (window.refresh) refresh();
 }
+/** 돌려주는 값: 시트에 못 올려서 알림을 띄웠으면 false (이 기기엔 저장됨) */
 async function saveVisit(v) {
+  let ok = true;
   v.at = Date.now();
   const i = V.list.findIndex(x => x.id === v.id);
   if (i >= 0) V.list[i] = v; else V.list.push(v);
   vSave();
   if (S.role) {
     try { await api(S.conn, { act: 'visit', v }); v.sync = true; }
-    catch (e) { v.sync = false; if (e.message !== 'readonly') toast('시트에 못 올렸어요 — 이 기기엔 저장됨 (다음에 다시 올림)'); }
+    catch (e) { v.sync = false; if (e.message !== 'readonly') { ok = false; toast('시트에 못 올렸어요 — 이 기기엔 저장됨 (다음에 다시 올림)'); } }
     vSave();
   }
+  return ok;
 }
 async function delVisit(id) {
   V.list = V.list.filter(x => x.id !== id); vSave();
   if (S.role) try { await api(S.conn, { act: 'delVisit', id }); } catch (e) { if (e.message !== 'readonly') lsW('matjip.delq', lsJ('matjip.delq', []).concat(id)); }
 }
 /** 찜(북마크) 켜고 끄기 — [찜·방문]에 종류=찜 줄 하나 */
+let MARKQ = Promise.resolve();
 async function toggleMark(r) {
   const k = keyOf(r), m = markOf(k);
-  if (m) { await delVisit(m.id); toast('저장 해제'); }
-  else { await saveVisit({ id: vid(), date: today(), key: k, name: fullName(r), tab: TABN[tabOf(r)], who: '', kind: '찜', time: '', menu: '', memo: '', again: '', rate: '' }); toast('저장했어요'); }
+  // 화면은 바로 바꾸고 시트에는 뒤에서 순서대로 (빨리 두 번 눌러도 안 꼬이게)
+  if (m) { V.list = V.list.filter(x => x.id !== m.id); vSave(); toast('저장 해제'); MARKQ = MARKQ.then(() => delVisit(m.id)); }
+  else { const v = { id: vid(), date: today(), key: k, name: fullName(r), tab: TABN[tabOf(r)], who: '', kind: '찜', time: '', menu: '', memo: '', again: '', rate: '' }; V.list.push(v); vSave(); popMark('mark:' + k); toast('저장했어요'); MARKQ = MARKQ.then(() => V.list.some(x => x.id === v.id) ? saveVisit(v) : null); }
   if (window.refresh) refresh();
+  return MARKQ;
 }
 
 /* ───── 발자국 평점 (0.5점 단위) — Stitch v2_2 ───── */
+const PAW_GAP = 150;   // 한 걸음 간격(ms)
 function pawPicker(val, onChange, size) {
   let cur = +val || 0;
   const label = h('span', 'text-[13px] font-bold text-toss-navy tabular-nums');
@@ -111,11 +118,21 @@ function pawPicker(val, onChange, size) {
     fills.push(f);
     slots.push(h('div', 'relative flex-1 min-h-9 inline-flex items-center justify-center', [ic('pets-f', `text-[${size || 24}px] text-toss-muted/30`), f]));
   }
-  const paint = () => {
-    label.textContent = cur ? `${cur.toFixed(1)} / 5.0` : '안 매김';
-    fills.forEach((f, i) => { const d = cur - i; f.style.clipPath = d >= 1 ? 'inset(0 0 0 0)' : d >= 0.5 ? 'inset(0 50% 0 0)' : 'inset(0 100% 0 0)'; });
+  /** was = 바꾸기 전 점수: 늘면 앞에서부터 한 걸음씩 눈에 꾹 찍히고, 줄면 뒤에서부터 빠짐 */
+  const paint = was => {
+    rollSet(label, cur ? `${cur.toFixed(1)} / 5.0` : '안 매김');
+    const move = was != null && was !== cur && !calm(), up = cur > was, from = Math.floor(Math.min(was || 0, cur)), to = Math.ceil(Math.max(was || 0, cur)) - 1;
+    fills.forEach((f, i) => { const d = cur - i, hit = move && i >= from && i <= to, wait = hit ? (up ? i - from : to - i) * PAW_GAP : 0;
+      f.getAnimations().forEach(a => a.cancel());
+      f.style.transition = move && !up ? `clip-path 160ms cubic-bezier(0.22,1,0.36,1) ${wait}ms` : '';
+      if (hit && up) f.animate([   // 바보가 고른 B: 제자리에서 꾹 눌려 자국이 생김
+        { transform: 'scale(1)', opacity: 0 },
+        { transform: 'scale(0.72)', opacity: 1, offset: 0.35 },
+        { transform: 'scale(0.72)', opacity: 1, offset: 0.5, easing: 'ease-out' },
+        { transform: 'none', opacity: 1 }], { duration: 420, delay: wait, fill: 'backwards' });
+      f.style.clipPath = d >= 1 ? 'inset(0 0 0 0)' : d >= 0.5 ? 'inset(0 50% 0 0)' : 'inset(0 100% 0 0)'; });
   };
-  const set = v => { cur = v <= 0 ? 0 : Math.max(0.5, Math.min(5, Math.round(v * 2) / 2)); paint(); onChange(cur); };
+  const set = v => { const was = cur; cur = v <= 0 ? 0 : Math.max(0.5, Math.min(5, Math.round(v * 2) / 2)); if (cur === was) return; paint(was); onChange(cur); };
   const track = h('div', 'flex-1 flex items-center justify-between touch-none select-none cursor-pointer', slots, { role: 'slider', 'aria-label': '내 평점', 'aria-valuemin': '0', 'aria-valuemax': '5', tabindex: '0' });
   let drag = false;
   const at = x => { const b = track.getBoundingClientRect(); set(Math.ceil(Math.max(0.05, Math.min(1, (x - b.left) / b.width)) * 10) / 2); };
@@ -133,7 +150,7 @@ function pawPicker(val, onChange, size) {
 function visitSheet(r, rec, mode, after) {
   const k = keyOf(r);
   const n = rec ? Object.assign({}, rec) : { id: vid(), date: '', key: k, name: fullName(r), tab: TABN[tabOf(r)], who: '', time: '', menu: '', memo: '', again: '', rate: '' };
-  if (mode !== 'edit') n.date = mode === 'plan' && n.date && n.date <= today() ? n.date : today();
+  if (mode !== 'edit' && mode !== 'fill') n.date = mode === 'plan' && n.date && n.date <= today() ? n.date : today();
   if (mode === 'quick' && !n.time) n.time = new Date(Date.now() + 9 * 3600e3).toISOString().slice(11, 16);
   n.kind = '방문';
   const field = (label, input) => h('label', 'bg-toss-fill rounded-2xl p-3.5 flex flex-col gap-0.5', [h('span', 'text-[12px] font-semibold text-toss-muted', label), input]);
@@ -157,16 +174,17 @@ function visitSheet(r, rec, mode, after) {
   const menu = inp('먹은 메뉴 (예: ' + (cut(menuText(r).split(',')[0], 14) || '대표 메뉴') + ')', n.menu, 120), memo = inp('메모 한 줄', n.memo, 200);
   const ok = btn('w-full min-h-12 rounded-2xl bg-toss-blue text-white text-[15px] font-bold', '방문 기록 저장', async () => {
     n.date = d.value; n.time = t.value; n.who = who === '기타' ? etc.value.trim().slice(0, 20) || '기타' : who;
-    n.menu = menu.value.trim(); n.memo = memo.value.trim(); ok.disabled = true;
-    await saveVisit(n); closeSheet(); toast('방문 기록 저장'); if (after) after(); if (window.refresh) refresh();
+    n.menu = menu.value.trim(); n.memo = memo.value.trim();
+    const sent = await morphBtn(ok, () => saveVisit(n)); if (inSheet(ok)) closeSheet(); if (sent) toast('방문 기록 저장'); if (after) after(); if (window.refresh) refresh();
   });
   const body = [
+    mode === 'new' ? btn('w-full min-h-11 px-4 rounded-2xl bg-toss-blue-soft text-toss-bluet text-[13px] font-bold flex items-center justify-between gap-2 text-left', [h('span', 'inline-flex items-center gap-2 min-w-0', [ic('edit_note', 'text-[18px] shrink-0'), h('span', 'truncate', '한 줄로 기록 (예: 어제 4점, 또 갈래)')]), ic('chevron_right', 'text-[18px] shrink-0')], () => { closeSheet('reuse'); lineSheet(r); }) : null,
     h('div', 'grid grid-cols-2 gap-2.5', [field('날짜', d), field('시각', t)]),
     h('div', 'flex flex-col gap-2', [h('span', 'text-[12px] font-bold text-toss-muted', '누구랑'), whoBox, etc]),
     h('div', 'flex flex-col gap-2', [h('div', 'flex items-center justify-between', [h('span', 'text-[12px] font-bold text-toss-muted', ['내 평점 ', h('span', 'font-medium', '(0.5점 단위)')]), paw.label]), paw.box]),
     h('div', 'flex flex-col gap-2', [h('span', 'text-[12px] font-bold text-toss-muted', '만족도'), againBox]),
     menu, memo, ok
-  ];
+  ].filter(Boolean);
   if (rec && mode === 'edit') {   // 지우기는 두 번 눌러야 (실수 방지)
     const del = confirmBtn('vdel:' + rec.id, 'w-full min-h-11 rounded-2xl bg-toss-red-soft text-toss-red text-[14px] font-bold', '이 기록 지우기', '한 번 더 누르면 지워요', async () => {
       await delVisit(rec.id); closeSheet(); toast('기록 지움'); if (window.refresh) refresh();
@@ -190,4 +208,122 @@ function queueBtn(r) {
   });
   b.disabled = sent;
   return b;
+}
+
+/* ───── 한 줄로 방문 기록 (Stitch 10차 9) ─────
+   "어제 소문난불백 4점, 또 갈래" → 날짜·가게·평점·만족도·누구랑·메뉴를 정해 둔 말로 읽음 (AI 없음) → 확인 카드 → 기록. 확인 없이 저장하지 않음 */
+const LINE_AGAIN = [['비추', /(?:비추|별로|다신|다시는|실망|최악|맛없|노맛)\S*/], ['재방문', /(?:또\s*(?:갈|가고|올|오고|가야|방문)|재방문|다시\s*(?:갈|가고|올|방문)|강추|최고|존맛|맛있었)\S*/], ['경험', /(?:괜찮|그냥|보통|무난|한\s*번이면|경험|쏘쏘|그럭저럭)\S*/]];
+const LINE_WHO = [['혼자', /혼자\S*|혼밥\S*/], ['가족', /(?:가족|부모님|엄마|아빠|애들|아이들|와이프|남편)\S*/], ['연인', /(?:여친|남친|애인|연인|데이트)\S*/], ['친구', /친구\S*/], ['직장·모임', /(?:회사|직장|동료|회식|모임)\S*/]];
+const LINE_FILL = /^(갔다|갔어|갔음|갔다옴|다녀옴|다녀왔어|다녀왔음|다녀왔다|방문|방문함|방문했어|먹었어|먹음|먹었다|왔어|옴|에서|가서|감|맛있었어|좋았어|였어|이었어|ㅎㅎ|ㅋㅋ|또|안|좀|정말|진짜|너무|완전|와|과|하고|함|했음|했어|점심에|저녁에)$/;
+const DOW_K = '일월화수목금토';
+/** 날짜 말 → { date, label, src } (지난 날 기준) */
+function lineDate(t) {
+  const back = n => kstDate(-n), dow = new Date(today() + 'T12:00:00+09:00').getDay();
+  const R = [
+    [/그저께|그제|엊그제/, () => [back(2), '그저께']],
+    [/어젯밤|어제|어저께/, () => [back(1), '어제']],
+    [/오늘|아까|방금/, () => [today(), '오늘']],
+    [/(\d{1,2})\s*일\s*전/, m => [back(+m[1]), m[1] + '일 전']],
+    [/지난\s*주\s*([일월화수목금토])요일?/, m => [kstDate(-((dow + 6) % 7) - 7 + (DOW_K.indexOf(m[1]) + 6) % 7), '지난주']],
+    [/(\d{1,2})\s*(?:\/|\.|월\s*)(\d{1,2})\s*일?/, m => { const y = +today().slice(0, 4); let d = `${y}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`; if (d > today()) d = (y - 1) + d.slice(4); return [d, '']; }],
+    [/([일월화수목금토])요일/, m => [back((dow - DOW_K.indexOf(m[1]) + 7) % 7), '']]
+  ];
+  for (const [re, f] of R) { const m = t.match(re); if (m) { const [date, label] = f(m); if (/^\d{4}-\d{2}-\d{2}$/.test(date) && !isNaN(Date.parse(date))) return { date, label, src: m[0] }; } }
+  return null;
+}
+function lineTime(t) {
+  let m = t.match(/(아침|점심|저녁|밤|오전|오후|낮)?\s*(\d{1,2})\s*시(?:\s*(반|\d{1,2}\s*분))?/);
+  if (m) { let hh = +m[2]; if (/저녁|밤|오후/.test(m[1] || '') && hh < 12) hh += 12; else if (m[1] === '낮' && hh < 6) hh += 12;
+    if (hh < 24) return { time: String(hh).padStart(2, '0') + ':' + (m[3] === '반' ? '30' : m[3] ? String(parseInt(m[3])).padStart(2, '0') : '00'), src: m[0] }; }
+  m = t.match(/아침|브런치|점심|저녁|야식/);
+  return m ? { time: { 아침: '08:30', 브런치: '11:00', 점심: '12:00', 저녁: '18:30', 야식: '22:00' }[m[0]], src: m[0] } : null;
+}
+function lineRate(t) {
+  const m = t.match(/(?:평점|별점|별)?\s*(\d(?:\.\d)?)\s*점|(?:평점|별점)\s*(\d(?:\.\d)?)|별\s*(\d)\s*개|★+/);
+  if (!m) return null;
+  const v = m[0].trim().startsWith('★') ? m[0].trim().length : +(m[1] || m[2] || m[3]);
+  return v > 0 ? { rate: Math.max(0.5, Math.min(5, Math.round(v * 2) / 2)), src: m[0] } : null;
+}
+/** 남은 말 → 가게 후보 (이름에 다 들어가는 곳). 뒤 말을 하나씩 떼며 다시 찾음 */
+function lineStore(words) {
+  const P = pool();
+  const tries = [words, words.map(w => w.replace(/(에서|에|은|는|이|가|을|를|도|랑|하고)$/, '')).filter(Boolean)];
+  for (let cut = 0; cut < Math.min(3, words.length); cut++) for (const ws of tries) {
+    const q = ws.slice(0, ws.length - cut).join(' '); if (!q) continue;
+    const f = search(P, q, TEXT_COLS), names = f.nameHit ? f.rows.filter(r => f.nameHit.has(r)) : [];
+    if (!names.length) continue;
+    const exact = names.filter(r => nm_(r.이름 || r.식당 || '') === nm_(q) || nm_(fullName(r)) === nm_(q));
+    const list = (exact.length ? exact : names).slice().sort((a, b) => visitsOf(keyOf(b)).length - visitsOf(keyOf(a)).length || recScore(b) - recScore(a));
+    return { q, left: words.slice(ws.length - cut), cands: list.slice(0, 3), one: exact.length === 1 || names.length === 1 };
+  }
+  return { q: words.join(' '), left: [], cands: [], one: false };
+}
+/** 한 줄 → 확인 카드들 [{ status: ok·pick·none, r, cands, q, date:{date,label}, time, rate, again, who, menu, dup }]. fixed = 가게가 정해진 경우 */
+function lineParse(text, fixed) {
+  const chunks = String(text).split(/[,，\n]|그리고/).map(x => x.trim()).filter(Boolean), cards = [];
+  let date = null, pend = {};
+  const val = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v));
+  const merge = (c, o) => { for (const [k, v] of Object.entries(val(o))) if (!c[k]) c[k] = v; };
+  const menuFrom = (c, left) => { if (!c.r || c.menu) return; const mt = menuText(c.r) || ''; const w = left.find(x => x.length > 1 && mt.includes(x)); if (w) c.menu = w; };
+  for (const ch of chunks) {
+    let x = ' ' + ch + ' '; const o = {};
+    const rt = lineRate(x); if (rt) { o.rate = rt.rate; x = x.replace(rt.src, ' '); }   // 점수 먼저 ('4.5점'이 4월 5일로 읽히지 않게)
+    const dd = lineDate(x); if (dd) { o.date = dd; date = dd; x = x.replace(dd.src, ' '); }
+    const tm = lineTime(x); if (tm) { o.time = tm.time; x = x.replace(tm.src, ' '); }
+    for (const [a, re] of LINE_AGAIN) { const m = x.match(re); if (m) { o.again = a; x = x.replace(m[0], ' '); break; } }
+    for (const [w, re] of LINE_WHO) { const m = x.match(re); if (m) { o.who = w; x = x.replace(m[0], ' '); break; } }
+    const mn = x.match(/([가-힣A-Za-z]{2,})\s*(?:먹었|먹음|먹고|시켰|주문)\S*/); if (mn) { o.menu = mn[1]; x = x.replace(mn[0], ' '); }
+    const words = x.replace(/[.!?~^]+/g, ' ').split(/\s+/).filter(w => w && !LINE_FILL.test(w));
+    if (fixed) { if (!cards.length) cards.push(Object.assign({ status: 'ok', r: fixed }, val(o))); else merge(cards[0], o); menuFrom(cards[0], words); continue; }
+    const st = words.length ? lineStore(words) : null;
+    if (st && st.cands.length) { const c = Object.assign({ q: st.q, status: st.one ? 'ok' : 'pick', r: st.one ? st.cands[0] : null, cands: st.cands }, pend, val(o)); pend = {}; menuFrom(c, st.left); cards.push(c); }
+    else if (st && (o.rate || o.again || !cards.length)) { cards.push(Object.assign({ q: st.q, status: 'none', cands: [] }, pend, val(o))); pend = {}; }
+    else if (cards.length) merge(cards[cards.length - 1], o);
+    else Object.assign(pend, val(o));
+  }
+  cards.forEach(c => { c.date = c.date || date || { date: today(), label: '오늘' }; c.dup = !!(c.r && V.list.some(v => v.kind === '방문' && v.key === keyOf(c.r) && v.date === c.date.date)); });
+  return cards;
+}
+function lineSheet(fixed) {
+  let cards = [], tm = 0;
+  const inp = h('input', 'w-full bg-transparent border-0 p-0 text-[15px] font-semibold text-toss-ink placeholder:text-toss-muted', null, { type: 'text', placeholder: fixed ? '어제 4점, 또 갈래' : '어제 소문난불백 4점, 또 갈래', maxlength: '200', enterkeyhint: 'done', 'aria-label': '한 줄 기록' });
+  const list = h('div', 'flex flex-col gap-2.5'), foot = h('div', 'flex items-center gap-2');
+  const ready = () => cards.filter(c => c.status === 'ok' && c.r);
+  const recOf = c => ({ id: vid(), date: c.date.date, key: keyOf(c.r), name: fullName(c.r), tab: TABN[tabOf(c.r)], who: c.who || '', kind: '방문', time: c.time || '', menu: c.menu || '', memo: '', again: c.again || '', rate: c.rate ? String(c.rate) : '' });
+  const fix = btn('min-h-12 px-4 rounded-2xl bg-toss-fill text-toss-ink text-[14px] font-bold inline-flex items-center gap-1 shrink-0', [ic('edit', 'text-[16px]'), h('span', '', '고쳐서 기록')], () => { const c = ready()[0]; if (!c) return; closeSheet('reuse'); visitSheet(c.r, recOf(c), 'fill'); });
+  const ok = btn('', '기록', async () => {
+    const vs = ready().map(recOf); if (!vs.length) return;
+    closeSheet(); V.list.push(...vs); vSave(); if (window.refresh) refresh();
+    toast(vs.length > 1 ? `${vs.length}곳을 방문으로 남겼어요` : '방문으로 남겼어요', '되돌리기', async () => { for (const v of vs) await delVisit(v.id); toast('되돌렸어요'); if (window.refresh) refresh(); });
+    for (const v of vs) await saveVisit(v);   // 이 기기엔 바로, 시트엔 하나씩
+  });
+  const paintFoot = () => { const n = ready().length; ok.textContent = n ? n + '곳 기록' : '기록'; ok.disabled = !n; ok.className = 'flex-1 min-h-12 rounded-2xl text-[15px] font-bold tabular-nums ' + (n ? 'bg-toss-blue text-white' : 'bg-toss-fill text-toss-muted'); fix.hidden = !(n === 1 && cards.length === 1); };
+  const cardEl = c => {
+    const e = h('div', 'rounded-2xl bg-toss-fill p-4 flex flex-col gap-3');
+    const draw = () => {
+      const dl = h('span', 'text-[12px] font-semibold text-toss-muted shrink-0 tabular-nums', dayLabel(c.date.date) + (c.date.label ? ' · ' + c.date.label : ''));
+      if (c.status === 'none') return e.replaceChildren(h('div', 'flex items-start justify-between gap-2', [h('p', 'text-[14px] font-bold text-toss-ink break-keep', `'${c.q}'${josa(c.q, '을', '를').slice(c.q.length)} 목록에서 못 찾았어요`), dl]),
+        btn('w-full min-h-11 rounded-2xl bg-toss-card text-toss-bluet text-[14px] font-bold inline-flex items-center justify-center gap-1.5', [ic('search', 'text-[18px]'), h('span', '', '가게 찾기')], () => { closeSheet('reuse'); SQ.q = c.q; openSearch(); }));
+      if (c.status === 'pick') return e.replaceChildren(h('div', 'flex items-start justify-between gap-2', [h('p', 'text-[14px] font-bold text-toss-ink break-keep', `'${c.q}' 비슷한 가게가 ${c.cands.length}곳 있어요`), dl]),
+        h('div', 'flex flex-col gap-1.5', c.cands.map(r => btn('w-full min-h-11 px-3.5 py-2 rounded-2xl bg-toss-card text-left flex items-center justify-between gap-2', [h('span', 'min-w-0', [h('span', 'block text-[14px] font-bold text-toss-ink truncate', fullName(r)), h('span', 'block text-[12px] text-toss-muted truncate', join(areaOf(r), cultOf(r)))]), h('span', 'text-[12px] font-bold text-toss-bluet shrink-0', '이 가게')],
+          () => { c.r = r; c.status = 'ok'; c.dup = V.list.some(v => v.kind === '방문' && v.key === keyOf(r) && v.date === c.date.date); draw(); paintFoot(); }))));
+      const r = c.r, lab = h('span', 'text-[13px] font-bold tabular-nums shrink-0 ' + (c.rate ? 'text-toss-bluet' : 'text-toss-muted'), c.rate ? c.rate.toFixed(1) + '점' : '평점 없음');
+      const paw = pawPicker(c.rate, v => { c.rate = v || 0; rollSet(lab, c.rate ? c.rate.toFixed(1) + '점' : '평점 없음'); lab.className = 'text-[13px] font-bold tabular-nums shrink-0 ' + (c.rate ? 'text-toss-bluet' : 'text-toss-muted'); }, 22);
+      paw.box.classList.replace('bg-toss-fill', 'bg-toss-card'); paw.box.classList.add('flex-1', 'min-w-0');
+      const extra = [c.who, c.menu, c.time].filter(Boolean);
+      e.replaceChildren(...[
+        h('div', 'flex items-start justify-between gap-2', [h('div', 'min-w-0', [h('p', 'text-[16px] font-bold text-toss-ink truncate', fullName(r)), h('p', 'text-[12px] text-toss-muted truncate', join(areaOf(r), cultOf(r)))]), dl]),
+        h('div', 'flex items-center gap-2.5', [paw.box, lab]),
+        h('div', 'grid grid-cols-3 gap-2', AGAIN.map(a => btn('min-h-10 rounded-2xl text-[13px] ' + (c.again === a ? PICK_ON : 'bg-toss-card text-toss-body border border-transparent font-semibold'), a, () => { c.again = c.again === a ? '' : a; draw(); }, { 'aria-pressed': String(c.again === a) }))),
+        extra.length ? h('div', 'flex items-center gap-1.5 flex-wrap', extra.map(x => h('span', 'h-7 px-2.5 rounded-lg bg-toss-card border border-toss-line text-[12px] font-semibold text-toss-body inline-flex items-center', x))) : null,
+        c.dup ? h('p', 'text-[12px] font-semibold text-toss-muted', '이 날 이 가게 기록이 이미 있어요') : null].filter(Boolean));
+    };
+    draw(); return e;
+  };
+  const run = () => { cards = inp.value.trim() && S.data.db ? lineParse(inp.value, fixed) : []; list.replaceChildren(...cards.map(cardEl)); paintFoot(); };
+  inp.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(run, 220); });
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(tm); run(); inp.blur(); } });
+  foot.append(fix, ok); paintFoot();
+  sheet('한 줄로 기록', fixed ? fullName(fixed) + ' · 날짜·점수·기분을 적어 주세요' : '가게 이름, 점수, 기분을 적으면 아래에서 확인할 수 있어요', [h('label', 'flex items-center gap-2.5 bg-toss-fill rounded-2xl px-4 min-h-12', [ic('edit', 'text-[18px] text-toss-muted shrink-0'), inp]), list, foot]);
+  setTimeout(() => inp.focus(), 80);
 }

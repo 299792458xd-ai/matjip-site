@@ -129,8 +129,8 @@ function drawSetup(msg) {
   });
   const go = btn('w-full min-h-12 rounded-2xl bg-toss-blue text-white text-[15px] font-bold', '연결하기', () => {
     const u = url.value.trim(), k = key.value.trim() || (S.conn && S.conn.url === u ? S.conn.key : '');   // 열쇠 칸이 비면 '같은 주소일 때만' 이전 열쇠
-    if (!URL_OK.test(u)) return void (note.textContent = '주소는 https://script.google.com/macros/s/…/exec 꼴이에요');
-    if (!KEY_OK.test(k)) return void (note.textContent = !k ? '열쇠 칸이 비었어요 — 보관한 열쇠를 붙여넣거나 [열쇠 만들기]'
+    if (!URL_OK.test(u)) return shakeEl(url), void (note.textContent = '주소는 https://script.google.com/macros/s/…/exec 꼴이에요');
+    if (!KEY_OK.test(k)) return shakeEl(key), void (note.textContent = !k ? '열쇠 칸이 비었어요 — 보관한 열쇠를 붙여넣거나 [열쇠 만들기]'
       : /=$|[+/]/.test(k) ? '그건 지문이에요. 열쇠(43글자, = 없음)를 넣어야 해요' : `열쇠 꼴이 아니에요 (지금 ${k.length}글자, 열쇠는 43글자)`);
     S.conn = { url: u, key: k }; resetData(); saveConn(S.conn, keep.checked);
     while (H.stack.length) { const l = H.stack.pop(); H.pend++; history.back(); }

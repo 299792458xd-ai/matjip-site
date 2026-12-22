@@ -150,10 +150,10 @@ function drawDetail_() {
   const locSec = sec([
     h('div', 'flex items-center justify-between', [h('h2', 'text-[17px] font-bold text-toss-ink inline-flex items-center gap-1.5', [mode !== 'car' ? ic(mode === 'walk' ? 'directions_walk' : 'directions_transit', 'text-[20px] text-toss-body') : null, h('span', '', mode === 'walk' ? '위치 · 도보 안내' : mode === 'transit' ? '위치 · 대중교통 안내' : '위치 · 주차 안내')].filter(Boolean)),
       copyAddr ? btn('px-2.5 py-1 rounded-xl bg-toss-fill text-toss-body text-[12px] font-bold inline-flex items-center gap-1', [ic('content_copy', 'text-[14px]'), h('span', '', aNat ? '현지어 주소 복사' : '주소 복사')], e => copy(copyAddr, '주소를 복사했어요', e.currentTarget)) : null]),
-    h('div', 'grid grid-cols-3 gap-1 p-1 rounded-2xl bg-toss-fill', [['car', 'directions_car', '자동차'], ['walk', 'directions_walk', '도보'], ['transit', 'directions_transit', '대중교통']].map(([v, i, t]) => {
+    tabSlide(h('div', 'tabs grid grid-cols-3 gap-1 p-1 rounded-2xl bg-toss-fill', [['car', 'directions_car', '자동차'], ['walk', 'directions_walk', '도보'], ['transit', 'directions_transit', '대중교통']].map(([v, i, t]) => {
       const a = mode === v;
-      return btn('min-h-9 rounded-xl text-[13px] inline-flex items-center justify-center gap-1 transition-all duration-200 ' + (a ? 'bg-toss-card text-toss-ink font-bold shadow-sm' : 'text-toss-muted font-semibold'), [ic(i, 'text-[16px] ' + (a ? 'text-toss-bluet' : '')), h('span', '', t)], () => { u.mode = v; drawDetail(); }, { 'aria-pressed': String(a) });
-    }), { role: 'group', 'aria-label': '이동수단 선택' }),
+      return btn('min-h-9 rounded-xl text-[13px] inline-flex items-center justify-center gap-1 transition-all duration-200 ' + (a ? 'relative text-toss-ink font-bold' : 'text-toss-muted font-semibold'), [a ? tabTh('bg-toss-card shadow-sm rounded-xl') : null, ic(i, 'text-[16px] ' + (a ? 'text-toss-bluet' : '')), h('span', '', t)], () => { tabPick('dmode', MODE_I.indexOf(mode)); u.mode = v; drawDetail(); }, { 'aria-pressed': String(a) });
+    }), { role: 'group', 'aria-label': '이동수단 선택' }), 'dmode', MODE_I.indexOf(mode)),
     h('div', 'flex flex-col gap-2', [
       aKo || r.가는길 ? h('p', 'text-[15px] text-toss-ink font-medium break-keep', aKo + (r.가는길 ? (aKo ? ' ' : '') + `(${r.가는길})` : '')) : !aNat ? h('p', 'text-[15px] text-toss-muted font-medium', '주소 정보 없음') : null,
       aBox ? h('div', 'pressable bg-toss-fill rounded-2xl p-3.5 flex items-center justify-between gap-3 cursor-pointer', [
@@ -186,15 +186,15 @@ function drawDetail_() {
     h('div', 'grid grid-cols-2 gap-2', videos.map((x, i) => h('a', 'min-h-11 px-3 rounded-2xl bg-toss-fill text-toss-ink text-[14px] font-bold inline-flex items-center justify-center gap-1.5', [ic('smart_display', 'text-[18px] text-toss-red'), h('span', '', '영상 ' + (i + 1))], { href: safe(x), target: '_blank', rel: 'noopener noreferrer' })))]) : null;
 
   $('vDetail').replaceChildren(
-    h('header', 'sticky top-0 z-20 bg-toss-card/90 backdrop-blur-xl border-b border-toss-line/60 px-4 h-14 flex items-center justify-between', [
+    h('header', 'sticky top-0 z-20 bg-toss-card border-b border-toss-line/60 px-4 h-14 flex items-center justify-between', [
       btn('min-h-10 min-w-10 rounded-full text-toss-ink inline-flex items-center justify-center', ic('arrow_back_ios_new', 'text-[20px]'), () => history.back(), { 'aria-label': '뒤로 가기' }),
       h('span', 'text-[17px] font-bold text-toss-ink truncate px-2 max-w-[200px]', ko),
       h('div', 'flex items-center gap-1', [
-        btn('min-h-10 min-w-10 rounded-full inline-flex items-center justify-center ' + (on ? 'text-toss-bluet' : 'text-toss-muted'), ic(on ? 'bookmark-f' : 'bookmark', 'text-[21px]'), () => toggleMark(r), { 'aria-label': on ? '저장 해제' : '저장', 'aria-pressed': String(on) }),
+        btn('min-h-10 min-w-10 rounded-full inline-flex items-center justify-center ' + (on ? 'text-toss-bluet' : 'text-toss-muted'), ic(on ? 'bookmark-f' : 'bookmark', 'text-[21px]' + popCls('mark:' + keyOf(r))), () => toggleMark(r), { 'aria-label': on ? '저장 해제' : '저장', 'aria-pressed': String(on) }),
         btn('min-h-10 min-w-10 rounded-full text-toss-body inline-flex items-center justify-center', ic('ios_share', 'text-[20px]'), async () => { const t = shareText(r); try { if (navigator.share) return void await navigator.share({ text: t }); } catch (e) { if (e.name === 'AbortError') return; } copy(t, '가게 정보를 복사했어요'); }, { 'aria-label': '공유' })])
     ]),
     h('main', 'flex flex-col gap-3', [top, visitSec, famSec, locSec, menuSec, formSec, ytSec, h('div', 'h-4')].filter(Boolean)),
-    h('div', 'fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-toss-card/90 backdrop-blur-xl border-t border-toss-line/80 rounded-t-3xl px-4 py-3 grid grid-cols-2 gap-2.5 z-20', [
+    h('div', 'fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-toss-card border-t border-toss-line/80 rounded-t-3xl px-4 py-3 grid grid-cols-2 gap-2.5 z-20', [
       btn('min-h-12 px-4 rounded-2xl bg-toss-blue-soft text-toss-bluet text-[15px] font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap', [ic('directions', 'text-[20px]'), h('span', '', L_ ? '현지 길찾기' : '길찾기')], () => goRoute(r, mode)),
       tripBtn(r)
     ])
@@ -367,16 +367,15 @@ function visitForm(r, u, items) {
     return btn('min-h-10 rounded-2xl text-[13px] inline-flex items-center justify-center gap-1 ' + (a ? 'bg-toss-act text-toss-act-ink border border-toss-act-line font-bold' : 'bg-toss-fill text-toss-body font-semibold') + (cls || ''),
       x === '기타' ? [ic('more_horiz', 'text-[16px]'), h('span', '', x)] : x, () => { f[key] = a ? '' : x; drawDetail(); }, { 'aria-pressed': String(a) });
   }));
-  const paw = pawPicker(f.rate, v => { f.rate = v; lab.textContent = v ? `${v.toFixed(1)} / 5.0` : '안 매김'; });
+  const paw = pawPicker(f.rate, v => { f.rate = v; rollSet(lab, v ? `${v.toFixed(1)} / 5.0` : '안 매김'); });
   const lab = h('span', 'text-[13px] font-bold text-toss-navy tabular-nums', f.rate ? `${(+f.rate).toFixed(1)} / 5.0` : '안 매김');
   const inp = (key, ph, type) => h('input', 'w-full min-h-11 rounded-2xl bg-toss-fill border-0 px-3.5 text-[14px] text-toss-ink placeholder:text-toss-muted', null, { type: type || 'text', placeholder: ph, value: f[key] || '', on: { input: e => { f[key] = e.target.value; } } });
   const field = (t, key, type) => h('label', 'bg-toss-fill rounded-2xl p-3.5 flex flex-col gap-0.5', [h('span', 'text-[12px] font-semibold text-toss-muted', t),
     h('input', 'bg-transparent border-0 p-0 text-[15px] font-bold text-toss-ink tabular-nums w-full', null, { type, value: f[key], on: { input: e => { f[key] = e.target.value; } } })]);
   const save = btn('w-full min-h-12 rounded-2xl bg-toss-blue text-white text-[15px] font-bold', '방문 기록 저장', async () => {
-    save.disabled = true;
-    await saveVisit({ id: vid(), date: f.date || today(), key: keyOf(r), name: fullName(r), tab: TABN[tabOf(r)], who: f.who === '기타' ? (f.whoEtc || '').trim() || '기타' : f.who, kind: '방문', time: f.time || '', menu: f.menu.trim(), memo: f.memo.trim(), again: f.again, rate: f.rate ? String(f.rate) : '' });
+    const sent = await morphBtn(save, () => saveVisit({ id: vid(), date: f.date || today(), key: keyOf(r), name: fullName(r), tab: TABN[tabOf(r)], who: f.who === '기타' ? (f.whoEtc || '').trim() || '기타' : f.who, kind: '방문', time: f.time || '', menu: f.menu.trim(), memo: f.memo.trim(), again: f.again, rate: f.rate ? String(f.rate) : '' }));
     u.f = { date: today(), time: hhmm(), who: '', rate: 0, again: '', menu: '', memo: '' }; u.listOpen = true;
-    toast('방문 기록을 저장했어요'); drawDetail(); window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (sent) toast('방문 기록을 저장했어요'); drawDetail(); window.scrollTo({ top: 0, behavior: 'smooth' });
   });
   return h('section', 'mx-4 bg-toss-card rounded-3xl p-5 flex flex-col gap-4 border border-toss-line shadow-sm scroll-mt-16', [
     h('div', 'flex items-center justify-between', [h('h2', 'text-[17px] font-bold text-toss-ink', '방문 기록 남기기'), h('span', 'text-[12px] text-toss-muted font-semibold', '내 기억 메모')]),
