@@ -347,6 +347,7 @@ function hoursBlock(r, u) {
       h('span', `text-[12px] font-semibold ${tone[2]} shrink-0`, metaT)]),
     d && d.note ? h('p', 'text-[12.5px] font-semibold text-toss-ink/85 leading-snug break-keep', d.note) : null,
     r.예약_방법 ? h('div', 'border-t border-toss-line pt-2 mt-0.5 flex items-center justify-between gap-2 text-[12px]', [h('span', 'font-bold text-toss-muted shrink-0', '예약 방법'), h('span', 'font-bold text-toss-ink text-right break-keep', String(r.예약_방법))]) : null,
+    !closed && !abroad(r) && holiOf(dateOfDow(sel)) ? h('p', 'text-[12.5px] font-semibold text-toss-ink/85 leading-snug break-keep', `${tag(sel) ? tag(sel) + '은' : dayLabel(dateOfDow(sel)) + '은'} 공휴일(${holiOf(dateOfDow(sel))})이라 쉬거나 시간이 다를 수 있어요.`) : null,
     stale ? h('p', 'text-[12px] text-toss-muted leading-snug break-keep', `확인한 지 ${checked ? '오래돼서' : '오래돼서'} 실제 영업시간과 다를 수 있어요.` + (checked ? ` (${checked} 확인)` : '')) : null
   ].filter(Boolean), { 'data-fl': 'h:c' }) : null;
   const list = known ? h('div', 'flex flex-col gap-0.5 text-[13px] tabular-nums', days.map((x, i) => {

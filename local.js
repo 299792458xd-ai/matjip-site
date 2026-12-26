@@ -160,6 +160,15 @@ async function loadFx(force) {
   try { const j = await api(S.conn, { act: 'fx' }); if (j.fx && j.fx.krw) { FX = Object.assign({ got: Date.now() }, j.fx); lsW(FXKEY, FX); if (S.view === 'detail' && DETAIL && abroad(DETAIL)) drawDetail(); else if (S.view === 'list') drawList(); } }
   catch (e) { /* 예전 환율 그대로 씀 */ }
 }
+/* 공휴일 (천문연, 하루 한 번). 한국 가게에만 씀 */
+const HOKEY = 'matjip.holi';
+let HOLI = lsJ(HOKEY, {});
+const holiOf = date => (HOLI.days && HOLI.days[date]) || '';
+async function loadHoli() {
+  if (!S.conn || (HOLI.got && Date.now() - HOLI.got < 864e5)) return;
+  try { const j = await api(S.conn, { act: 'holi' }); if (j.days) { HOLI = { got: Date.now(), days: j.days }; lsW(HOKEY, HOLI); if (S.view === 'trip') flipRows(drawTrip); } }
+  catch (e) { /* 못 받으면 표시 안 함 (웹 앱 1.2.8부터) */ }
+}
 /** '100엔 ≈ 910원 · 12.12 환율' */
 function fxLine(cur) {
   const c = CUR[cur], k = FX.krw && FX.krw[cur];

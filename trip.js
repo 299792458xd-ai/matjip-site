@@ -713,6 +713,7 @@ function drawTrip() {
       h('div', 'flex items-center gap-1.5 shrink-0', [editBtn(), btn('text-[13px] font-bold text-toss-bluet inline-flex items-center gap-0.5 shrink-0', [ic('route', 'text-[16px]'), h('span', '', '최적화')], autoOrder, { disabled: n < 2 })])]));
     const slot = h('div', 'shrink-0 flex items-center justify-end px-1');   // 하루짜리는 안내·계산 중 표시가 일차 칩 오른쪽 자리에 (한 줄 줄임, 계산해도 안 튐)
     info.append(days > 1 ? dayChips(d) : h('div', 'flex items-center gap-2', [h('div', 'min-w-0 flex-1', dayChips(d)), slot]));
+    if (days === 1) info.append(...dayNotes(d, 1));
     // 그날 첫 장소가 그 시각에 안 열었으면 출발을 늦추자고 제안 (아이디어 5)
     if (!d.go && !nowOf(d)) for (let k = 1; k <= days; k++) {
       const i0 = d.stops.findIndex(s => dayOf(s) === k), s0 = d.stops[i0], t0 = s0 && stopTime(i0), w0 = t0 && t0.arrive ? warnings(s0, t0.arrive, dayDate(d, k)).find(x => x[1] > 0) : null;
@@ -768,6 +769,7 @@ function drawTrip() {
   }
   [...main.children].forEach((e, i, a) => { if (e.id !== 'tStops') e.dataset.fl = 'm:' + (e.classList.contains('gap-2') && i < 2 ? 'info' : i < [...a].findIndex(x => x.id === 'tStops') ? 'top' + i : 'end' + (a.length - i)); });
   $('vTrip').replaceChildren(h('div', 'flex flex-col gap-3', [head, T.tab === 'set' ? settingsPanel() : main]));
+  if (T.tab === 'line' && n) loadDays(d);
   if (T.tab === 'line' && n && (!d.result || d.result.stale) && !pastAll(d) && !T.busy && !T.pending && !T.msg && S.conn) calc();   // 결과가 없으면 열 때 한 번 계산
 }
 
@@ -805,8 +807,42 @@ function dayHead(d, k) {
     h('div', 'flex items-center gap-3 shrink-0', [!d.go ? btn('min-h-9 text-[13px] font-bold text-toss-muted whitespace-nowrap', '일차 빼기', () => dropDay(d, k), { 'aria-label': `${k}일차 빼기` }) : null,
       pastDay(d, k) && n ? btn('h-7 px-2.5 rounded-full bg-toss-fill text-toss-muted text-[12px] font-bold', '다녀온 기록', () => tripVisitSheet(d, k))
         : btn('min-h-9 text-[13px] font-semibold text-toss-body', dayTime(d, k) + ' 출발', () => timeSheet(d, k), { 'aria-label': `${k}일차 출발 시각 바꾸기` })].filter(Boolean))]),
+    ...dayNotes(d, k),
     n ? null : h('p', 'bg-toss-card rounded-3xl p-5 text-[13px] text-toss-muted text-center break-keep', '이 날은 아직 비어 있어요. 장소를 담거나 편집에서 손잡이로 끌어 오세요.')].filter(Boolean));
   e.dataset.day = k; return e;
+}
+/* 그날 공휴일 · 날씨 · 근처 행사 (웹 앱 1.2.8). 못 받았거나 예보가 없는 날은 아무것도 안 보임 */
+const DAYKEY = 'matjip.dayinfo';
+let DAYINFO = lsJ(DAYKEY, {}), dayBusy = false;
+function dayAsk(d, k) {
+  const date = dayDate(d, k); if (!date || date < today()) return null;
+  const on = d.stops.filter(s => dayOf(s) === k).map(withGeo).filter(s => located(s) && inKr(s)); if (!on.length) return null;
+  const at = [...new Set(on.map(s => (+s.y).toFixed(2) + ',' + (+s.x).toFixed(2)))].slice(0, 12), addr = (on.find(s => s.addr) || {}).addr || '';   // 1km쯤으로 뭉뚱그려 보냄
+  return { id: date + '|' + at.join('|'), q: { date, at: at.map(p => p.split(',').map(Number)), addr: String(addr).split(' ').slice(0, 2).join(' ') } };
+}
+async function loadDays(d) {
+  if (dayBusy || !S.conn) return;
+  const ask = Array.from({ length: nDays(d) }, (_, i) => dayAsk(d, i + 1)).filter(a => a && !(DAYINFO[a.id] && Date.now() - DAYINFO[a.id].got < 3 * 3600e3)).slice(0, 14); if (!ask.length) return;
+  dayBusy = true; const got = Date.now(), put = (a, v) => { DAYINFO[a.id] = Object.assign({ got }, v); };
+  try { const j = await api(S.conn, { act: 'dayinfo', days: ask.map(a => a.q) }); ask.forEach((a, i) => put(a, j.days[i])); }
+  catch (e) { ask.forEach(a => put(a, { got: got - 2.5 * 3600e3 })); }   // 실패하면 30분 뒤 다시
+  Object.keys(DAYINFO).forEach(id => { if (got - DAYINFO[id].got > 864e5) delete DAYINFO[id]; });
+  lsW(DAYKEY, DAYINFO); dayBusy = false;
+  if (S.view === 'trip' && ask.some(a => DAYINFO[a.id].w || (DAYINFO[a.id].ev || []).length)) flipRows(drawTrip);
+}
+function dayNotes(d, k) {
+  const date = dayDate(d, k), a = dayAsk(d, k); if (!a) return [];
+  const v = DAYINFO[a.id] || {}, w = v.w, ev = v.ev || [], hol = holiOf(date), line = 'px-1 text-[12.5px] font-semibold text-toss-body break-keep tabular-nums';
+  return [
+    hol ? h('p', line, `공휴일(${hol})이라 쉬거나 시간이 다른 가게가 있을 수 있어요`) : null,
+    w ? h('p', line, join(w.sky, w.lo != null ? (w.rest ? '남은 시간 ' : '') + `${w.lo}~${w.hi}°` : '', `비·눈 확률 ${w.pop}%`)) : null,
+    ev.length ? btn('self-start px-1 min-h-9 text-[13px] font-bold text-toss-bluet text-left', `근처 행사 ${ev.length}곳 보기`, () => festSheet(date, ev)) : null].filter(Boolean);
+}
+function festSheet(date, ev) {
+  const md = s => `${+s.slice(4, 6)}.${+s.slice(6)}`;
+  sheet('근처 행사', `${dayLabel(date)} · 코스에서 15km 안 · 한국관광공사`, [h('div', 'flex flex-col gap-2', ev.map(x => btn('w-full text-left p-3.5 rounded-2xl bg-toss-fill flex flex-col gap-0.5', [
+    h('p', 'text-[15px] font-bold text-toss-ink break-keep', x.name), h('p', 'text-[12px] text-toss-muted break-keep tabular-nums', join(`${md(x.from)}~${md(x.to)}`, x.km + 'km', x.addr))],
+    () => { closeSheet('reuse'); addSheet(x.name, true); }, { 'aria-label': x.name + ' 카카오에서 찾기' })))]);
 }
 function timeSheet(d, k) {
   const tm = h('input', 'w-full min-h-12 rounded-2xl bg-toss-fill border-0 px-3.5 text-[15px] font-bold text-toss-ink tabular-nums', null, { type: 'time', value: dayTime(d, k), 'aria-label': '출발 시각' });
